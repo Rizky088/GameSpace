@@ -110,7 +110,7 @@ object RootShell {
         val w = writer ?: return false
         val r = reader ?: return false
         val token = "${SENTINEL_PREFIX}PROBE_${seq.incrementAndGet()}__"
-        return try {
+        try {
             w.write("echo $token")
             w.newLine()
             w.flush()
@@ -119,7 +119,7 @@ object RootShell {
                 if (line.contains(token)) return true
             }
         } catch (_: Exception) {
-            false
+            return false
         }
     }
 
