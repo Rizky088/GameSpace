@@ -259,7 +259,7 @@ fun TapPointOverlay(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             ) {
-                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancel))
+                Icon(Icons.Default.Close, contentDescription = stringResource(android.R.string.cancel))
             }
 
             FilledIconButton(

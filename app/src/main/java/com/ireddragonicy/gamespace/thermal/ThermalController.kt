@@ -146,7 +146,7 @@ class ThermalController @Inject constructor(
             ?.takeIf { it > 500_000 } ?: 5_000_000
 
         // Clear stale powersave_mode if Battery Saver is off after a crash/reboot
-        val lowPower = GameSpacePrefs.getGlobalInt(context, Settings.Global.LOW_POWER_MODE, 0) == 1
+        val lowPower = GameSpacePrefs.getGlobalInt(context, "low_power", 0) == 1
         if (!lowPower && KernelNodeIO.read(ThermalNodes.POWERSAVE_MODE) == "1") {
             KernelNodeIO.write(ThermalNodes.POWERSAVE_MODE, "0")
             Log.w(TAG, "Cleared stale powersave_mode=1 (Battery Saver is OFF)")
@@ -664,7 +664,7 @@ class ThermalController @Inject constructor(
     // ── Battery Saver integration ───────────────────────────────────────────
 
     private fun onBatterySaverChanged() {
-        val lowPower = GameSpacePrefs.getGlobalInt(context, Settings.Global.LOW_POWER_MODE, 0) == 1
+        val lowPower = GameSpacePrefs.getGlobalInt(context, "low_power", 0) == 1
 
         if (lowPower && !batterySaverActive) {
             batterySaverActive = true
@@ -765,7 +765,7 @@ class ThermalController @Inject constructor(
 
         runCatching {
             resolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.LOW_POWER_MODE),
+                Settings.Global.getUriFor("low_power"),
                 false,
                 object : ContentObserver(handler) {
                     override fun onChange(selfChange: Boolean) = onBatterySaverChanged()

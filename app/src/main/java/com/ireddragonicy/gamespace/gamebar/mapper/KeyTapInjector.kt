@@ -106,14 +106,19 @@ class KeyTapInjector(context: Context, private val wm: WindowManager) {
             downTime, eventTime, action, 1,
             arrayOf(props), arrayOf(coords),
             0, 0, 1.0f, 1.0f,
-            -1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0, 0
+            -1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
         )
         try {
-            com.ireddragonicy.gamespace.root.FrameworkCompat.injectInputEvent(
+            val injected = com.ireddragonicy.gamespace.root.FrameworkCompat.injectInputEvent(
                 inputManager,
                 event,
                 com.ireddragonicy.gamespace.root.FrameworkCompat.INJECT_INPUT_EVENT_MODE_ASYNC,
             )
+            if (!injected && action == MotionEvent.ACTION_DOWN) {
+                com.ireddragonicy.gamespace.root.RootShell.exec(
+                    "input tap ${x.toInt()} ${y.toInt()} >/dev/null 2>&1 &"
+                )
+            }
         } finally {
             event.recycle()
         }

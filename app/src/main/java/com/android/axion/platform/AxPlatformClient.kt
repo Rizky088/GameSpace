@@ -118,7 +118,7 @@ class AxPlatformClient private constructor() {
                     )
                 }
                 FEATURE_BATTERY_SAVER -> {
-                    GameSpacePrefs.putGlobalInt(ctx, Settings.Global.LOW_POWER_MODE, if (next) 1 else 0)
+                    GameSpacePrefs.putGlobalInt(ctx, "low_power", if (next) 1 else 0)
                 }
                 FEATURE_NFC -> RootShell.exec("svc nfc ${if (next) "enable" else "disable"}")
                 FEATURE_NIGHT_LIGHT -> {
@@ -195,7 +195,7 @@ class AxPlatformClient private constructor() {
                 ui?.nightMode == UiModeManager.MODE_NIGHT_YES
             }
             FEATURE_LOCATION -> GameSpacePrefs.getSecureInt(ctx, Settings.Secure.LOCATION_MODE, 0) != 0
-            FEATURE_BATTERY_SAVER -> GameSpacePrefs.getGlobalInt(ctx, Settings.Global.LOW_POWER_MODE, 0) == 1
+            FEATURE_BATTERY_SAVER -> GameSpacePrefs.getGlobalInt(ctx, "low_power", 0) == 1
             FEATURE_NIGHT_LIGHT -> GameSpacePrefs.getSecureInt(ctx, "night_display_activated", 0) == 1
             FEATURE_AOD -> GameSpacePrefs.getSecureInt(ctx, "doze_always_on", 0) == 1
             FEATURE_COLOR_INVERSION -> GameSpacePrefs.getSecureInt(ctx, "accessibility_display_inversion_enabled", 0) == 1

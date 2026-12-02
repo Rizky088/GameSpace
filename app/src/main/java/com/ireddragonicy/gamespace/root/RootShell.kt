@@ -118,32 +118,34 @@ object RootShell {
         }
     }
 
-    fun execSuccess(command: String): Boolean = synchronized(lock) {
-        if (!ensureSessionLocked()) return false
-        val w = writer ?: return false
-        val r = reader ?: return false
-        val token = "${SENTINEL_PREFIX}${seq.incrementAndGet()}__"
-        try {
-            w.write(command)
-            w.newLine()
-            w.write("echo $token:\$?")
-            w.newLine()
-            w.flush()
+    fun execSuccess(command: String): Boolean {
+        synchronized(lock) {
+            if (!ensureSessionLocked()) return false
+            val w = writer ?: return false
+            val r = reader ?: return false
+            val token = "${SENTINEL_PREFIX}${seq.incrementAndGet()}__"
+            try {
+                w.write(command)
+                w.newLine()
+                w.write("echo $token:\$?")
+                w.newLine()
+                w.flush()
 
-            while (true) {
-                val line = r.readLine() ?: run {
-                    closeLocked()
-                    return false
+                while (true) {
+                    val line = r.readLine() ?: run {
+                        closeLocked()
+                        return false
+                    }
+                    if (line.startsWith(token)) {
+                        val code = line.substringAfter(':', "1").trim().toIntOrNull() ?: 1
+                        return code == 0
+                    }
                 }
-                if (line.startsWith(token)) {
-                    val code = line.substringAfter(':', "1").trim().toIntOrNull() ?: 1
-                    return code == 0
-                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Root execSuccess failed: ${e.message}")
+                closeLocked()
+                return false
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Root execSuccess failed: ${e.message}")
-            closeLocked()
-            false
         }
     }
 
