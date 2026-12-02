@@ -168,25 +168,16 @@ fun rememberThermalProfiles(): List<ThermalProfileEntry> {
     val context = LocalContext.current
     val profiles = remember { mutableStateListOf<ThermalProfileEntry>() }
 
-    // Observe custom profiles key for live updates
-    val customProfilesUri = remember {
-        Settings.System.getUriFor(THERMAL_CUSTOM_PROFILES_KEY)
-    }
-
-    // Initial load + observe changes
-    LaunchedEffect(Unit) {
+    DisposableEffect(Unit) {
         fun reload() {
             profiles.clear()
-            // 1. Built-in profiles
             THERMAL_PROFILE_NAMES.forEachIndexed { i, name ->
                 profiles.add(ThermalProfileEntry(i, name, isCustom = false))
             }
-            // 2. Custom profiles from MiThermalService Settings key
             try {
-                val json = Settings.System.getStringForUser(
-                    context.contentResolver,
+                val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(
+                    context,
                     THERMAL_CUSTOM_PROFILES_KEY,
-                    android.os.UserHandle.USER_CURRENT
                 )
                 if (!json.isNullOrEmpty()) {
                     val arr = org.json.JSONArray(json)
@@ -205,16 +196,13 @@ fun rememberThermalProfiles(): List<ThermalProfileEntry> {
 
         reload()
 
-        // Observe Settings changes for live updates
-        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reload()
+        val listener: (String) -> Unit = { key ->
+            if (key == THERMAL_CUSTOM_PROFILES_KEY) {
+                com.ireddragonicy.gamespace.root.GameSpacePrefs.postMain { reload() }
             }
         }
-        context.contentResolver.registerContentObserver(customProfilesUri, false, observer)
-
-        // Cleanup on dispose
-        kotlinx.coroutines.awaitCancellation()
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.addListener(listener)
+        onDispose { com.ireddragonicy.gamespace.root.GameSpacePrefs.removeListener(listener) }
     }
 
     return profiles
@@ -360,22 +348,13 @@ fun GameColorModeSelector(
 
     LaunchedEffect(packageName) {
         if (packageName != null) {
-            try {
-                val saved = Settings.System.getIntForUser(
-                    context.contentResolver,
-                    "${GAME_COLOR_MODE_KEY}_${packageName}",
-                    0,
-                    android.os.UserHandle.USER_CURRENT
-                )
-                currentMode.value = saved
-            } catch (_: Exception) {
-                currentMode.value = 0
-            }
+            currentMode.value = com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+                context, "${GAME_COLOR_MODE_KEY}_${packageName}", 0
+            )
         }
     }
 
     Column(modifier = modifier) {
-        // Section label
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(bottom = 6.dp)
@@ -396,7 +375,6 @@ fun GameColorModeSelector(
             )
         }
 
-        // Horizontal scrollable chip row
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
@@ -423,18 +401,11 @@ fun GameColorModeSelector(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentMode.value = mode.id
-                        // Persist per-game
                         if (packageName != null) {
-                            try {
-                                Settings.System.putIntForUser(
-                                    context.contentResolver,
-                                    "${GAME_COLOR_MODE_KEY}_${packageName}",
-                                    mode.id,
-                                    android.os.UserHandle.USER_CURRENT
-                                )
-                            } catch (_: Exception) {}
+                            com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(
+                                context, "${GAME_COLOR_MODE_KEY}_${packageName}", mode.id
+                            )
                         }
-                        // Apply display enhancement
                         applyGameColorMode(context, mode.id)
                     }
                 ) {
@@ -474,13 +445,6 @@ internal fun applyGameColorMode(context: android.content.Context, mode: Int) {
         .applyStyle(mode)
 }
 
-// ── Compact Dropdown Selectors (replaces horizontal scroll chip rows) ──
-
-/**
- * Thermal Profile dropdown — compact single-row selector.
- * Shows current profile name with colored dot, taps to expand dropdown menu.
- * Saves ~40dp vs horizontal chip row. Material You icon for custom profiles.
- */
 @Composable
 fun ThermalProfileDropdown(
     profiles: List<ThermalProfileEntry>,
@@ -595,9 +559,6 @@ fun ThermalProfileDropdown(
     }
 }
 
-/**
- * Display Style dropdown — compact single-row selector.
- */
 @Composable
 fun DisplayStyleDropdown(
     packageName: String?,
@@ -610,14 +571,9 @@ fun DisplayStyleDropdown(
     val currentMode = remember(packageName) { mutableStateOf(0) }
     LaunchedEffect(packageName) {
         if (packageName != null) {
-            try {
-                val saved = Settings.System.getIntForUser(
-                    context.contentResolver,
-                    "${GAME_COLOR_MODE_KEY}_${packageName}",
-                    0, android.os.UserHandle.USER_CURRENT
-                )
-                currentMode.value = saved
-            } catch (_: Exception) { currentMode.value = 0 }
+            currentMode.value = com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+                context, "${GAME_COLOR_MODE_KEY}_${packageName}", 0
+            )
         }
     }
 
@@ -716,13 +672,9 @@ fun DisplayStyleDropdown(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             currentMode.value = mode.id
                             if (packageName != null) {
-                                try {
-                                    Settings.System.putIntForUser(
-                                        context.contentResolver,
-                                        "${GAME_COLOR_MODE_KEY}_${packageName}",
-                                        mode.id, android.os.UserHandle.USER_CURRENT
-                                    )
-                                } catch (_: Exception) {}
+                                com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(
+                                    context, "${GAME_COLOR_MODE_KEY}_${packageName}", mode.id
+                                )
                             }
                             applyGameColorMode(context, mode.id)
                             expanded = false

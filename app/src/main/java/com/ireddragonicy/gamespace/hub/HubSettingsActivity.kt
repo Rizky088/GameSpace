@@ -160,13 +160,32 @@ private fun SectionHeader(title: String) {
 
 @Composable
 private fun ToggleItem(row: Toggle, prefs: android.content.SharedPreferences) {
-    var checked by remember { mutableStateOf(prefs.getBoolean(row.key, row.default)) }
+    val context = LocalContext.current
+    val isBypass = row.key == "bypass_charge_enabled"
+    var checked by remember {
+        mutableStateOf(
+            if (isBypass) {
+                com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+                    context, com.ireddragonicy.gamespace.thermal.ThermalProfiles.KEY_BYPASS_CHARGING, 0
+                ) == 1
+            } else {
+                prefs.getBoolean(row.key, row.default)
+            }
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
                 checked = !checked
                 prefs.edit().putBoolean(row.key, checked).apply()
+                if (isBypass) {
+                    com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(
+                        context,
+                        com.ireddragonicy.gamespace.thermal.ThermalProfiles.KEY_BYPASS_CHARGING,
+                        if (checked) 1 else 0,
+                    )
+                }
             }
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically

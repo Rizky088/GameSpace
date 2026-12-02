@@ -109,7 +109,11 @@ class KeyTapInjector(context: Context, private val wm: WindowManager) {
             -1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0, 0
         )
         try {
-            inputManager.injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
+            com.ireddragonicy.gamespace.root.FrameworkCompat.injectInputEvent(
+                inputManager,
+                event,
+                com.ireddragonicy.gamespace.root.FrameworkCompat.INJECT_INPUT_EVENT_MODE_ASYNC,
+            )
         } finally {
             event.recycle()
         }

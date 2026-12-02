@@ -92,9 +92,8 @@ class AppListPreferences @JvmOverloads constructor(context: Context, attrs: Attr
         getAppInfo(packageName)?.category == ApplicationInfo.CATEGORY_GAME
 
     private fun readDeniedList(): MutableSet<String> {
-        val raw = Settings.System.getStringForUser(
-            context.contentResolver, KEY_DENIED_LIST,
-            UserHandle.USER_CURRENT
+        val raw = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(
+            context, KEY_DENIED_LIST
         ) ?: return mutableSetOf()
         return raw.split(';')
             .map { it.trim() }
@@ -103,11 +102,8 @@ class AppListPreferences @JvmOverloads constructor(context: Context, attrs: Attr
     }
 
     private fun writeDeniedList(set: Set<String>) {
-        Settings.System.putStringForUser(
-            context.contentResolver,
-            KEY_DENIED_LIST,
-            set.joinToString(";"),
-            UserHandle.USER_CURRENT
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putString(
+            context, KEY_DENIED_LIST, set.joinToString(";")
         )
     }
 
@@ -152,96 +148,37 @@ class AppListPreferences @JvmOverloads constructor(context: Context, attrs: Attr
         }
     }
 
-    /**
-     * Build a meaningful summary for the game list, showing which features are active
-     * instead of the old AOSP GameManager mode labels (Performance/Battery/etc).
-     */
     private fun describeGameConfig(packageName: String): String {
         val features = mutableListOf<String>()
+        val store = com.ireddragonicy.gamespace.data.PerAppSettingStore(context)
 
-        // Check thermal profile
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "mithermal_app_profiles", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                if (obj.has(packageName)) {
-                    val profileIdx = obj.getInt(packageName)
-                    val profileNames = arrayOf(
-                        "", "Default", "Performance", "Heavy Gaming", "Light Gaming",
-                        "Genshin Impact", "Honkai Star Rail", "High FPS", "Camera",
-                        "4K Recording", "Video Playback", "Video Chat", "Navigation",
-                        "Phone Call", "AR/VR", "Data Transfer", "Battery Saver"
-                    )
-                    if (profileIdx in profileNames.indices && profileNames[profileIdx].isNotEmpty()) {
-                        features.add(profileNames[profileIdx])
-                    }
-                }
-            }
-        } catch (_: Exception) {}
+        val profileIdx = store.thermalProfile(packageName)
+        val profileNames = com.ireddragonicy.gamespace.thermal.ThermalProfiles.PROFILE_NAMES
+        if (profileIdx > 0 && profileIdx in profileNames.indices) {
+            features.add(profileNames[profileIdx])
+        } else if (profileIdx >= com.ireddragonicy.gamespace.thermal.ThermalProfiles.CUSTOM_PROFILE_BASE) {
+            features.add("Custom Thermal")
+        }
 
-        // Check AFME
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "gamespace_afme_multiplier", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                val mult = obj.optInt(packageName, 0)
-                if (mult > 0) features.add("${mult}× Frame Gen")
-            }
-        } catch (_: Exception) {}
+        val mult = store.afmeMultiplier(packageName)
+        if (mult > 0) features.add("${mult}× Frame Gen")
 
-        // Check resolution
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "gamespace_game_resolution", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                if (obj.has(packageName)) {
-                    val factor = obj.getString(packageName)
-                    if (factor != "1.0") features.add("Res: ${factor}x")
-                }
-            }
-        } catch (_: Exception) {}
+        val factor = store.resolution(packageName)
+        if (factor != "1.0") features.add("Res: ${factor}x")
 
-        // Check VRS
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "gamespace_vrs_level", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                val level = obj.optInt(packageName, 0)
-                if (level > 0) {
-                    val vrsLabels = arrayOf("", "VRS 2×1", "VRS 2×2", "VRS 4×4")
-                    features.add(if (level in vrsLabels.indices) vrsLabels[level] else "VRS")
-                }
-            }
-        } catch (_: Exception) {}
+        val level = store.vrsLevel(packageName)
+        if (level > 0) {
+            val vrsLabels = arrayOf("", "VRS 2×1", "VRS 2×2", "VRS 4×4")
+            features.add(if (level in vrsLabels.indices) vrsLabels[level] else "VRS")
+        }
 
-        // Check Color Enhance
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "gamespace_color_enhance", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                if (obj.optBoolean(packageName, false)) features.add("Color+")
-            }
-        } catch (_: Exception) {}
+        if (store.colorEnhance(packageName)) features.add("Color+")
 
-        // Check Graphics Enhancement (SGSR/MobFGSR)
-        try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver, "gamespace_sgsr_mode", UserHandle.USER_CURRENT)
-            if (json != null) {
-                val obj = org.json.JSONObject(json)
-                val mode = obj.optInt(packageName, 0)
-                when (mode) {
-                    1 -> features.add("SGSR1")
-                    2 -> features.add("SGSR2")
-                    3 -> features.add("MobFGSR")
-                }
-            }
-        } catch (_: Exception) {}
+        when (store.sgsrMode(packageName)) {
+            1 -> features.add("SGSR1")
+            2 -> features.add("SGSR2")
+            3 -> features.add("MobFGSR")
+        }
 
         return if (features.isEmpty()) {
             context.getString(R.string.game_mode_balanced)

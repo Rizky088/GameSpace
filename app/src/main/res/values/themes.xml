@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?><!--
+<?xml version="1.0" encoding="utf-8"?>
+<!--
     Copyright (C) Chaldeaprjkt
 
     Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,20 +13,12 @@
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
-  -->
-
+-->
 <resources>
 
-    <style name="GameSpaceTheme" parent="Theme.SubSettingsBase.Expressive">
-        <!-- For AndroidX AlertDialog - legacy for expressive fix -->
-        <item name="alertDialogTheme">@style/Theme.AlertDialog.SettingsLib</item>
-        <item name="preferenceTheme">@style/PreferenceTheme.SettingsLib</item>
-        <item name="android:switchStyle">@style/Switch.SettingsLib</item>
-        <item name="switchStyle">@style/SwitchCompat.SettingsLib</item>
-    </style>
+    <style name="GameSpaceTheme" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar" />
 
     <style name="GameSpaceTheme.Panel" parent="GameSpaceTheme">
-        <item name="cardBackgroundColor">@color/surface</item>
         <item name="android:textColor">?android:attr/textColorPrimaryInverse</item>
     </style>
 

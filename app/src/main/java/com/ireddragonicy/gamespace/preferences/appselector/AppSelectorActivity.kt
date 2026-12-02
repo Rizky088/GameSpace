@@ -18,12 +18,12 @@
 package com.ireddragonicy.gamespace.preferences.appselector
 
 import android.os.Bundle
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity
-import dagger.hilt.android.AndroidEntryPoint
+import androidx.appcompat.app.AppCompatActivity
 import com.ireddragonicy.gamespace.R
+import dagger.hilt.android.AndroidEntryPoint
 
-@AndroidEntryPoint(CollapsingToolbarBaseActivity::class)
-class AppSelectorActivity : Hilt_AppSelectorActivity() {
+@AndroidEntryPoint
+class AppSelectorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,10 +31,7 @@ class AppSelectorActivity : Hilt_AppSelectorActivity() {
         if (savedInstanceState == null) {
             supportFragmentManager
                 .beginTransaction()
-                .replace(
-                    com.android.settingslib.collapsingtoolbar.R.id.content_frame,
-                    AppSelectorFragment()
-                )
+                .replace(android.R.id.content, AppSelectorFragment())
                 .commit()
         }
     }

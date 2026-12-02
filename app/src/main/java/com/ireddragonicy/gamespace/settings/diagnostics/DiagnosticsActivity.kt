@@ -13,7 +13,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
-import android.os.ServiceManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -83,10 +82,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ireddragonicy.gamespace.device.DeviceProfiles
 import com.ireddragonicy.gamespace.touch.XiaomiTouchFeatureClient
+import com.ireddragonicy.gamespace.utils.isServiceRunning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -524,40 +523,55 @@ private class Sec(val title: String, val icon: ImageVector) {
 
 private val NODE_CHECKS = listOf(
     "/sys/class/thermal/thermal_message/sconfig",
-    "/sys/class/thermal/thermal_zone0/temp",
+    "/sys/class/thermal/thermal_message/boost",
+    "/sys/class/thermal/power_save/powersave_mode",
+    "/proc/sys/walt/sched_boost",
+    "/sys/class/qcom-battery/charging_suspend_battery",
+    "/sys/class/mi_display/disp-DSI-0/disp_param",
+    "/dev/xiaomi-touch",
     "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
     "/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies",
     "/sys/class/power_supply/battery/temp",
     "/sys/class/power_supply/battery/current_now",
     "/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq",
+    "/sys/devices/system/cpu/cpufreq/policy3/scaling_max_freq",
     "/sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq",
-    "/sys/module/migt/parameters/frame_boost_enable",
-    "/sys/module/metis/parameters/mi_fboost_enable",
 )
 
 private fun collectReport(context: Context): DiagReport {
     val profile = DeviceProfiles.get(context)
 
-    val gameSpaceOk = runCatching { ServiceManager.getService("game_space") != null }
-        .getOrDefault(false)
+    val rootOk = com.ireddragonicy.gamespace.root.RootShell.isRootAvailable
+    val monitorOk = runCatching {
+        context.isServiceRunning(com.ireddragonicy.gamespace.gamebar.GameSpaceService::class.java)
+    }.getOrDefault(false)
     val axOk = runCatching {
         Class.forName("com.android.axion.platform.AxPlatformClient"); true
     }.getOrDefault(false)
     val touchOk = runCatching { XiaomiTouchFeatureClient.isAvailable }.getOrDefault(false)
+    val touchDetail = when {
+        !touchOk -> "MISSING"
+        XiaomiTouchFeatureClient.isUsingIoctlBridge -> "ioctl bridge"
+        else -> "AIDL HAL"
+    }
+    val bypassNode = com.ireddragonicy.gamespace.thermal.ThermalNodes.resolveBypassNode()
+    val bypassOk = bypassNode != null
     val selinux = runCatching {
         val p = Runtime.getRuntime().exec(arrayOf("getenforce"))
         val out = p.inputStream.bufferedReader().readText().trim()
         p.destroy()
-        out
+        out.ifEmpty { com.ireddragonicy.gamespace.root.RootShell.exec("getenforce")?.trim() ?: "Unknown" }
     }.getOrDefault("Unknown")
 
-    val servicesOk = listOf(gameSpaceOk, axOk, touchOk).count { it }
-    val servicesTotal = 3
+    val servicesOk = listOf(rootOk, monitorOk, axOk, touchOk, bypassOk).count { it }
+    val servicesTotal = 5
 
-    val core = Sec("Core Services", Icons.Rounded.Dns).apply {
-        status("game_space service", gameSpaceOk)
-        status("AxPlatformClient", axOk)
-        status("Xiaomi Touch HAL", touchOk)
+    val core = Sec("Core Services (Magisk Port)", Icons.Rounded.Dns).apply {
+        status("Magisk Root Shell", rootOk)
+        status("GameSpace Monitor Service", monitorOk, if (monitorOk) "RUNNING" else "STOPPED")
+        status("AxPlatformClient (Magisk)", axOk)
+        status("Xiaomi Touch Control", touchOk, touchDetail)
+        status("Bypass Charging Node", bypassOk, bypassNode?.substringAfterLast('/') ?: "NONE")
         info("SELinux", selinux)
     }
 
@@ -584,6 +598,7 @@ private fun collectReport(context: Context): DiagReport {
         info("CPU temp paths", profile.cpuTempPaths.size)
         info("GPU temp paths", profile.gpuTempPaths.size)
         info("DDR temp", profile.ddrTempPath ?: "none")
+        info("Bypass node", bypassNode ?: "none")
         info("Battery temp", profile.batteryTempPath ?: "none")
         info("Battery current", profile.batteryCurrentNowPath ?: "none")
         info("Battery voltage", profile.batteryVoltageNowPath ?: "none")
@@ -603,7 +618,9 @@ private fun collectReport(context: Context): DiagReport {
     }
 
     val nodes = Sec("Node Checks", Icons.Rounded.Storage).apply {
-        NODE_CHECKS.forEach { p -> node(p, File(p).exists()) }
+        NODE_CHECKS.forEach { p ->
+            node(p, com.ireddragonicy.gamespace.thermal.KernelNodeIO.exists(p))
+        }
     }
 
     val sections = listOf(core, device, cpu, thermal, gpu, nodes)

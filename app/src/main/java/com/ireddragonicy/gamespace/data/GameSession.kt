@@ -61,7 +61,7 @@ class GameSession @Inject constructor(
             statusbarBrightness = systemSettings.statusbarBrightness,
             headsup = systemSettings.headsup,
             threeScreenshot = systemSettings.threeScreenshot,
-            ringerMode = audioManager.ringerModeInternal,
+            ringerMode = com.ireddragonicy.gamespace.root.FrameworkCompat.getRingerModeInternal(audioManager),
             pulseBassHaptics = systemSettings.pulseBassHaptics,
         )
         if (appSettings.noAutoBrightness) {
@@ -75,7 +75,9 @@ class GameSession @Inject constructor(
             systemSettings.threeScreenshot = 0
         }
         if (appSettings.ringerMode != 3) {
-            audioManager.ringerModeInternal = appSettings.ringerMode
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setRingerModeInternal(
+                audioManager, appSettings.ringerMode
+            )
         }
         if (appSettings.stayAwake) {
             systemSettings.stayAwake = true
@@ -98,7 +100,9 @@ class GameSession @Inject constructor(
             systemSettings.threeScreenshot = orig.threeScreenshot
         }
         if (appSettings.ringerMode != 3) {
-            audioManager.ringerModeInternal = orig.ringerMode
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setRingerModeInternal(
+                audioManager, orig.ringerMode
+            )
         }
         if (appSettings.noPulseBassHaptics) {
             systemSettings.pulseBassHaptics = orig.pulseBassHaptics

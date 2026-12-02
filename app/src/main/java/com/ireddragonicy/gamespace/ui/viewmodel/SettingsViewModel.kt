@@ -72,8 +72,9 @@ class SettingsViewModel @Inject constructor(
     var autoDnd by mutableStateOf(appSettings.autoDnd)
         private set
 
-    val isBypassSupported = Build.MANUFACTURER.equals("Google", ignoreCase = true) 
-            || SystemProperties.getBoolean("persist.sys.battery_bypass_supported", false)
+    val isBypassSupported = Build.MANUFACTURER.equals("Google", ignoreCase = true) ||
+        runCatching { SystemProperties.getBoolean("persist.sys.battery_bypass_supported", false) }.getOrDefault(false) ||
+        com.ireddragonicy.gamespace.thermal.ThermalNodes.resolveBypassNode() != null
 
     init {
         loadRegisteredGames()

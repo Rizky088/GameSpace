@@ -132,12 +132,10 @@ fun HeaderInfoBar(
         if (idx < THERMAL_PROFILE_NAMES.size) {
             THERMAL_PROFILE_NAMES[idx]
         } else if (idx >= CUSTOM_PROFILE_BASE) {
-            // Read custom profile name from Settings
             try {
-                val json = Settings.System.getStringForUser(
-                    context.contentResolver,
+                val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(
+                    context,
                     THERMAL_CUSTOM_PROFILES_KEY,
-                    UserHandle.USER_CURRENT
                 )
                 if (!json.isNullOrEmpty()) {
                     val arr = org.json.JSONArray(json)
@@ -209,8 +207,6 @@ fun HeaderInfoBar(
                     lineHeight = 7.sp
                 )
             }
-
-            // Session timer and Ping moved to VerticalAppSidebar
 
             // FPS Stats recording indicator
             val isRecording = tileRepository.fpsStatsRecordingState.value
@@ -291,19 +287,27 @@ fun HeaderInfoBar(
             Spacer(modifier = Modifier.weight(1f))
             // Battery with charging bolt, wattage, temp — TAP to toggle bypass charging
             val t = rememberTelemetry()
-            val bypassEnabled = remember { mutableStateOf(false) }
+            val bypassEnabled = remember {
+                mutableStateOf(
+                    com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+                        context, ThermalProfiles.KEY_BYPASS_CHARGING, 0
+                    ) == 1
+                )
+            }
 
-            // Read bypass charging state (uses mithermal key — MiThermalService writes smart_night sysfs)
-            LaunchedEffect(Unit) {
-                while (true) {
-                    try {
-                        bypassEnabled.value = Settings.System.getIntForUser(
-                            context.contentResolver, "mithermal_bypass_charging",
-                            0, UserHandle.USER_CURRENT
+            DisposableEffect(Unit) {
+                val listener: (String) -> Unit = { key ->
+                    if (key == ThermalProfiles.KEY_BYPASS_CHARGING) {
+                        val state = com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+                            context, ThermalProfiles.KEY_BYPASS_CHARGING, 0
                         ) == 1
-                    } catch (_: Exception) {}
-                    kotlinx.coroutines.delay(2000L)
+                        com.ireddragonicy.gamespace.root.GameSpacePrefs.postMain {
+                            bypassEnabled.value = state
+                        }
+                    }
                 }
+                com.ireddragonicy.gamespace.root.GameSpacePrefs.addListener(listener)
+                onDispose { com.ireddragonicy.gamespace.root.GameSpacePrefs.removeListener(listener) }
             }
 
             val bypassBorderColor by animateColorAsState(
@@ -327,17 +331,14 @@ fun HeaderInfoBar(
                     .clickable {
                         val newState = !bypassEnabled.value
                         bypassEnabled.value = newState
-                        try {
-                            // Write mithermal_bypass_charging — MiThermalService observes this
-                            // and writes to /sys/.../smart_night to actually cut/restore power
-                            Settings.System.putIntForUser(
-                                context.contentResolver, "mithermal_bypass_charging",
-                                if (newState) 1 else 0, UserHandle.USER_CURRENT
-                            )
-                        } catch (_: Exception) {}
+                        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(
+                            context,
+                            ThermalProfiles.KEY_BYPASS_CHARGING,
+                            if (newState) 1 else 0,
+                        )
                     }
                     .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .height(20.dp),  // Fixed height prevents layout shift when BP badge appears
+                    .height(20.dp),
             ) {
                 // Charging bolt — always rendered (reserves space) to prevent layout shift
                 val showBolt = t.batteryCharging || bypassEnabled.value

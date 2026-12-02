@@ -19,20 +19,23 @@ package com.ireddragonicy.gamespace.gamebar
 
 import android.annotation.SuppressLint
 import android.app.GameManager
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.UserHandle
 import android.util.Log
 import android.view.WindowManager
 import com.android.axion.platform.AxPlatformClient
 import dagger.hilt.android.AndroidEntryPoint
 import com.google.gson.Gson
+import com.ireddragonicy.gamespace.R
 import com.ireddragonicy.gamespace.data.AppSettings
 import com.ireddragonicy.gamespace.data.GameSession
 import com.ireddragonicy.gamespace.data.SystemSettings
@@ -54,8 +57,8 @@ import com.ireddragonicy.gamespace.display.DisplayColorManager
 import kotlinx.coroutines.*
 import javax.inject.Inject
 
-@AndroidEntryPoint(Service::class)
-class SessionService : Hilt_SessionService() {
+@AndroidEntryPoint
+class SessionService : Service() {
     @Inject lateinit var appSettings: AppSettings
     @Inject lateinit var settings: SystemSettings
     @Inject lateinit var session: GameSession
@@ -90,13 +93,6 @@ class SessionService : Hilt_SessionService() {
 
     @SuppressLint("WrongConstant")
     override fun onCreate() {
-        // Workaround: When a system priv-app is updated via `adb install -r`,
-        // Android may load the Application class from the old system APK but
-        // Service classes from the new data overlay. This causes Hilt's
-        // GeneratedComponentManager instanceof check to fail with:
-        //   "Hilt service must be attached to an @HiltAndroidApp Application"
-        // Fix: catch the exception, kill the process, and let the system restart
-        // it cleanly with the correct classloader from the updated APK.
         try {
             super.onCreate()
         } catch (e: IllegalStateException) {
@@ -110,7 +106,6 @@ class SessionService : Hilt_SessionService() {
                     android.os.Process.killProcess(android.os.Process.myPid())
                     return
                 } else {
-                    // Give up after 3 attempts to prevent restart loop
                     prefs.edit().putInt("restart_attempts", 0).apply()
                     Log.e(TAG, "Hilt injection failed after 3 retries, service disabled", e)
                     stopSelf()
@@ -119,10 +114,10 @@ class SessionService : Hilt_SessionService() {
             }
             throw e
         }
-        // Reset recovery counter on successful Hilt init
         getSharedPreferences("hilt_recovery", Context.MODE_PRIVATE)
             .edit().putInt("restart_attempts", 0).apply()
 
+        startAsForeground()
         Log.d(TAG, "SessionService created")
 
         platform = AxPlatformClient.getInstance()
@@ -336,6 +331,32 @@ class SessionService : Hilt_SessionService() {
         nm.setInterruptionFilter(previousDndFilter)
     }
 
+    private fun startAsForeground() {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "GameSpace Session",
+                    NotificationManager.IMPORTANCE_MIN,
+                ).apply {
+                    description = "Active game overlay and telemetry session"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val notif = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_game_mode)
+                .setContentTitle("GameSpace Session")
+                .setContentText(currentPackage ?: "Game overlay active")
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        }.onFailure {
+            Log.w(TAG, "SessionService startForeground failed: ${it.message}")
+        }
+    }
+
     override fun onDestroy() {
         Log.d(TAG, "SessionService destroyed")
         stopGameSession()
@@ -343,6 +364,7 @@ class SessionService : Hilt_SessionService() {
         fpsStatsScope.cancel()
         gameModeUtils.unbind()
         danmakuService.destroy()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
@@ -353,15 +375,16 @@ class SessionService : Hilt_SessionService() {
         const val ACTION_START = "game_start"
         const val ACTION_STOP = "game_stop"
         const val EXTRA_PACKAGE_NAME = "package_name"
+        private const val CHANNEL_ID = "gamespace_session"
+        private const val NOTIF_ID = 4102
 
         fun start(context: Context, app: String) {
-            if (!context.isServiceRunning(SessionService::class.java)) {
-                Intent(context, SessionService::class.java).apply {
-                    action = ACTION_START
-                    putExtra(EXTRA_PACKAGE_NAME, app)
-                }.let {
-                    context.startServiceAsUser(it, UserHandle.CURRENT)
-                }
+            Intent(context, SessionService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_PACKAGE_NAME, app)
+            }.let {
+                runCatching { context.startForegroundService(it) }
+                    .onFailure { err -> Log.e(TAG, "Failed to start SessionService", err) }
             }
         }
 
@@ -370,7 +393,8 @@ class SessionService : Hilt_SessionService() {
                 Intent(context, SessionService::class.java).apply {
                     action = ACTION_STOP
                 }.let {
-                    context.startServiceAsUser(it, UserHandle.CURRENT)
+                    runCatching { context.startService(it) }
+                        .onFailure { runCatching { context.stopService(Intent(context, SessionService::class.java)) } }
                 }
             }
         }

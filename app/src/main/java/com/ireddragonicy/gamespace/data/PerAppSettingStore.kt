@@ -9,11 +9,12 @@
 */
 package com.ireddragonicy.gamespace.data
 
+import android.app.GameManager
 import android.content.Context
-import android.os.SystemProperties
-import android.os.UserHandle
-import android.provider.Settings
 import com.ireddragonicy.gamespace.display.DisplayColorManager
+import com.ireddragonicy.gamespace.root.FrameworkCompat
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
+import com.ireddragonicy.gamespace.root.RootShell
 import com.ireddragonicy.gamespace.thermal.ThermalProfiles
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -21,9 +22,6 @@ import javax.inject.Singleton
 
 /**
  * Single writer for every per-game setting.
- *
- * Phase 1 goal:
- * ALL per-app writes must go through this class.
  */
 @Singleton
 class PerAppSettingStore @Inject constructor(
@@ -38,6 +36,7 @@ class PerAppSettingStore @Inject constructor(
         const val KEY_RESOLUTION = "gamespace_game_resolution"
         const val KEY_COLOR_ENHANCE = "gamespace_color_enhance"
         const val KEY_DISPLAY_STYLE = "gamespace_display_style"
+        const val KEY_GPU_COMPOSITION = "gamespace_gpu_composition"
         const val KEY_GPU_MSAA = "gamespace_gpu_msaa"
         const val KEY_GPU_AF = "gamespace_gpu_af"
         const val KEY_GPU_TEX_QUALITY = "gamespace_gpu_tex_quality"
@@ -54,20 +53,14 @@ class PerAppSettingStore @Inject constructor(
 
     private val displayColorManager by lazy { DisplayColorManager.get(context) }
 
-    private fun read(key: String): String? = Settings.System.getStringForUser(
-        context.contentResolver, key, UserHandle.USER_CURRENT
-    )
+    private fun read(key: String): String? = GameSpacePrefs.getString(context, key)
 
     private fun write(key: String, json: String) {
-        runCatching {
-            Settings.System.putStringForUser(
-                context.contentResolver, key, json, UserHandle.USER_CURRENT
-            )
-        }
+        GameSpacePrefs.putString(context, key, json)
     }
 
     private fun setPropSafe(name: String, value: String) {
-        runCatching { SystemProperties.set(name, value) }
+        RootShell.setPropAsync(name, value)
     }
 
     private fun legacyDisplayKey(pkg: String) = "game_color_mode_$pkg"
@@ -127,7 +120,7 @@ class PerAppSettingStore @Inject constructor(
         write(KEY_VRS_LEVEL, PerAppJson.put(read(KEY_VRS_LEVEL), pkg, level.takeIf { it > 0 }))
     }
 
-    // ── Resolution ─────────────────────────────────────────────────
+    // ── Resolution (Native Android GameManager downscale) ──────────
     fun resolution(pkg: String): String =
         PerAppJson.getString(read(KEY_RESOLUTION), pkg, "1.0")
 
@@ -136,6 +129,9 @@ class PerAppSettingStore @Inject constructor(
             KEY_RESOLUTION,
             PerAppJson.put(read(KEY_RESOLUTION), pkg, factor.takeIf { it != "1.0" })
         )
+        val scale = factor.toFloatOrNull() ?: 1.0f
+        val gm = runCatching { context.getSystemService(GameManager::class.java) }.getOrNull()
+        FrameworkCompat.applyNativeDownscale(gm, pkg, scale)
     }
 
     // ── Color enhance ──────────────────────────────────────────────
@@ -161,35 +157,16 @@ class PerAppSettingStore @Inject constructor(
     }
 
     // ── GPU composition ────────────────────────────────────────────
-    fun gpuComposition(pkg: String): Boolean {
-        val current = Settings.Secure.getStringForUser(
-            context.contentResolver,
-            Settings.Secure.DISABLE_HW_OVERLAYS_APPS,
-            UserHandle.USER_CURRENT
-        ).orEmpty()
-        return current.split(",").any { it == pkg }
-    }
+    fun gpuComposition(pkg: String): Boolean =
+        PerAppJson.getBoolean(read(KEY_GPU_COMPOSITION), pkg, false)
 
     fun setGpuComposition(pkg: String, enabled: Boolean) {
-        val current = Settings.Secure.getStringForUser(
-            context.contentResolver,
-            Settings.Secure.DISABLE_HW_OVERLAYS_APPS,
-            UserHandle.USER_CURRENT
-        ).orEmpty()
-
-        val set = current.split(",")
-            .filter { it.isNotBlank() }
-            .toMutableSet()
-
-        if (enabled) set.add(pkg) else set.remove(pkg)
-
-        runCatching {
-            Settings.Secure.putStringForUser(
-                context.contentResolver,
-                Settings.Secure.DISABLE_HW_OVERLAYS_APPS,
-                set.joinToString(","),
-                UserHandle.USER_CURRENT
-            )
+        write(
+            KEY_GPU_COMPOSITION,
+            PerAppJson.put(read(KEY_GPU_COMPOSITION), pkg, if (enabled) true else null)
+        )
+        if (ActiveGameHolder.currentPackage == pkg) {
+            FrameworkCompat.setDisableHwOverlays(enabled)
         }
     }
 
@@ -200,16 +177,7 @@ class PerAppSettingStore @Inject constructor(
             return PerAppJson.getInt(json, pkg, 0)
         }
 
-        // Legacy migration from old per-package int key
-        val legacy = runCatching {
-            Settings.System.getIntForUser(
-                context.contentResolver,
-                legacyDisplayKey(pkg),
-                0,
-                UserHandle.USER_CURRENT
-            )
-        }.getOrDefault(0)
-
+        val legacy = GameSpacePrefs.getInt(context, legacyDisplayKey(pkg), 0)
         if (legacy != 0) {
             write(KEY_DISPLAY_STYLE, PerAppJson.put(json, pkg, legacy))
             return legacy
@@ -224,7 +192,6 @@ class PerAppSettingStore @Inject constructor(
             PerAppJson.put(read(KEY_DISPLAY_STYLE), pkg, mode.takeIf { it > 0 })
         )
 
-        // Apply immediately only if this is the active game
         if (ActiveGameHolder.currentPackage == pkg) {
             displayColorManager.applyStyle(mode)
         }
@@ -326,6 +293,7 @@ class PerAppSettingStore @Inject constructor(
             KEY_RESOLUTION,
             KEY_COLOR_ENHANCE,
             KEY_DISPLAY_STYLE,
+            KEY_GPU_COMPOSITION,
             KEY_GPU_MSAA,
             KEY_GPU_AF,
             KEY_GPU_TEX_QUALITY,
@@ -343,14 +311,7 @@ class PerAppSettingStore @Inject constructor(
         }
 
         setGpuComposition(pkg, false)
-
-        runCatching {
-            Settings.System.putStringForUser(
-                context.contentResolver,
-                legacyDisplayKey(pkg),
-                null,
-                UserHandle.USER_CURRENT
-            )
-        }
+        setResolution(pkg, "1.0")
+        GameSpacePrefs.putString(context, legacyDisplayKey(pkg), null)
     }
 }

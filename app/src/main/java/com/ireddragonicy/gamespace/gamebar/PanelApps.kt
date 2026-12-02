@@ -798,28 +798,33 @@ fun launchAppInFreeformMode(context: Context, packageName: String) {
         val portraitW = minOf(metrics.widthPixels, metrics.heightPixels)
         val portraitH = maxOf(metrics.widthPixels, metrics.heightPixels)
         val options = android.app.ActivityOptions.makeCustomAnimation(context, 0, 0)
-        options.launchWindowingMode = android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+        com.ireddragonicy.gamespace.root.FrameworkCompat.setLaunchWindowingMode(
+            options,
+            android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM,
+        )
         options.launchBounds = android.graphics.Rect(0, 0, portraitW, portraitH)
 
-        if (taskId != -1) {
-            // Resize the existing task to the portrait-display bounds BEFORE it becomes
-            // visible in freeform. Otherwise it appears with its stale (smaller) bounds for a
-            // few frames and the content shows cropped while WM Shell normalizes it.
-            try {
-                android.app.ActivityTaskManager.getService().resizeTask(
-                    taskId,
-                    android.graphics.Rect(0, 0, portraitW, portraitH),
-                    android.app.ActivityTaskManager.RESIZE_MODE_SYSTEM
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "resizeTask before freeform launch failed", e)
-            }
-            android.app.ActivityTaskManager.getService().startActivityFromRecents(taskId, options.toBundle())
-            Log.i(TAG, "Launched $packageName into native AOSP Freeform mode via Recents")
+        val launchedViaRecents = if (taskId != -1) {
+            runCatching {
+                val atm = android.app.ActivityTaskManager.getService() ?: return@runCatching false
+                runCatching {
+                    atm.resizeTask(
+                        taskId,
+                        android.graphics.Rect(0, 0, portraitW, portraitH),
+                        android.app.ActivityTaskManager.RESIZE_MODE_SYSTEM
+                    )
+                }
+                atm.startActivityFromRecents(taskId, options.toBundle())
+                true
+            }.getOrDefault(false)
         } else {
+            false
+        }
+
+        if (!launchedViaRecents) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             context.startActivity(launchIntent, options.toBundle())
-            Log.i(TAG, "Started $packageName in native AOSP freeform mode via Intent")
+            Log.i(TAG, "Started $packageName in freeform mode via Intent")
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to launch in freeform", e)

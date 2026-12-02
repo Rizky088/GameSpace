@@ -57,13 +57,13 @@ private fun latColor(ms: Float) = when {
 }
 
 private fun readHtsr(c: Context) =
-    android.provider.Settings.System.getInt(
-        c.contentResolver, GameTouchModeManager.KEY_HTSR_ENABLED, 1
+    com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+        c, GameTouchModeManager.KEY_HTSR_ENABLED, 1
     ) == 1
 
 private fun readSuper(c: Context) =
-    android.provider.Settings.System.getInt(
-        c.contentResolver, GameTouchModeManager.KEY_SUPER_TOUCH_ENABLED, 1
+    com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+        c, GameTouchModeManager.KEY_SUPER_TOUCH_ENABLED, 1
     ) == 1
 
 private fun sig(htsr: Boolean, sup: Boolean) =

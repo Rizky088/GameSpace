@@ -81,8 +81,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
  * Tap to edit, bolt icon to apply immediately, trash to delete.
  * FAB creates a new profile (opens the editor Smart tab).
  */
-@AndroidEntryPoint(ComponentActivity::class)
-class CustomProfileListActivity : Hilt_CustomProfileListActivity() {
+@AndroidEntryPoint
+class CustomProfileListActivity : ComponentActivity() {
 
     @Inject lateinit var repository: CustomProfileRepository
 

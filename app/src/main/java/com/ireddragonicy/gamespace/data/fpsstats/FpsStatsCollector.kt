@@ -89,12 +89,15 @@ class FpsStatsCollector @Inject constructor(
 
         // Read thermal profile
         val thermalProfile = try {
-            Settings.System.getStringForUser(
-                context.contentResolver,
+            com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(
+                context,
                 "mithermal_app_profiles",
-                UserHandle.USER_CURRENT
             ) ?: "default"
         } catch (_: Exception) { "unknown" }
+
+        val platform = runCatching {
+            SystemProperties.get("ro.board.platform", Build.BOARD)
+        }.getOrDefault(Build.BOARD).ifEmpty { Build.BOARD }.uppercase()
 
         return FpsStatsSession(
             id = UUID.randomUUID().toString(),
@@ -103,7 +106,7 @@ class FpsStatsCollector @Inject constructor(
             startTimeMs = startTimeMs,
             endTimeMs = endTime,
             durationSec = duration,
-            platform = SystemProperties.get("ro.board.platform", "unknown").uppercase(),
+            platform = platform,
             model = Build.MODEL,
             osVersion = "Android ${Build.VERSION.RELEASE}",
             thermalProfile = thermalProfile,

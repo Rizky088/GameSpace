@@ -86,7 +86,7 @@ class DanmakuService @Inject constructor(
         flags = flags or LayoutParams.FLAG_NOT_FOCUSABLE or
                 LayoutParams.FLAG_NOT_TOUCHABLE or
                 LayoutParams.FLAG_HARDWARE_ACCELERATED
-        type = LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY
+        type = LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
         gravity = Gravity.TOP
     }
@@ -124,23 +124,13 @@ class DanmakuService @Inject constructor(
 
     private fun registerListener() {
         val componentName = ComponentName(context, DanmakuService::class.java)
-        try {
-            notificationListener.registerAsSystemService(
-                context,
-                componentName,
-                UserHandle.USER_CURRENT
-            )
-        } catch (e: RemoteException) {
-            Log.e(TAG, "RemoteException while registering danmaku service")
-        }
+        com.ireddragonicy.gamespace.root.FrameworkCompat
+            .registerNotificationListenerAsSystemService(notificationListener, context, componentName)
     }
 
     private fun unregisterListener() {
-        try {
-            notificationListener.unregisterAsSystemService()
-        } catch (e: RemoteException) {
-            Log.e(TAG, "RemoteException while registering danmaku service")
-        }
+        com.ireddragonicy.gamespace.root.FrameworkCompat
+            .unregisterNotificationListenerAsSystemService(notificationListener)
     }
 
     private fun updateParams() {

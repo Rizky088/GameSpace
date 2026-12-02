@@ -80,16 +80,23 @@ fun GraphicsTab(tileRepository: TileRepository, accent: Color) {
         }
         var colorEnhance by remember(pkg) { mutableStateOf(store.colorEnhance(pkg)) }
 
-        // Native panel size (unscaled), for the live W×H readout — same source
-        // the old per-app dialog used.
         val nativeSize = remember {
             try {
                 val wms = WindowManagerGlobal.getWindowManagerService()
                 val p = Point()
                 wms?.getInitialDisplaySize(Display.DEFAULT_DISPLAY, p)
-                if (p.x > 0 && p.y > 0) p else Point(1080, 2400)
-            } catch (e: Exception) {
-                Point(1080, 2400)
+                if (p.x > 0 && p.y > 0) p else {
+                    val b = context.getSystemService(android.view.WindowManager::class.java)
+                        ?.maximumWindowMetrics?.bounds
+                    if (b != null && b.width() > 0 && b.height() > 0) Point(b.width(), b.height())
+                    else Point(2032, 3048)
+                }
+            } catch (_: Exception) {
+                val b = runCatching {
+                    context.getSystemService(android.view.WindowManager::class.java)?.maximumWindowMetrics?.bounds
+                }.getOrNull()
+                if (b != null && b.width() > 0 && b.height() > 0) Point(b.width(), b.height())
+                else Point(2032, 3048)
             }
         }
         // Landscape game: report the long edge as width in the readout.

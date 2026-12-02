@@ -16,11 +16,10 @@
 package com.ireddragonicy.gamespace.thermal.custom
 
 import android.content.Context
-import android.os.SystemProperties
-import android.os.UserHandle
-import android.provider.Settings
 import android.util.Log
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
 import com.ireddragonicy.gamespace.thermal.PerfTuner
+import com.ireddragonicy.gamespace.thermal.ThermalController
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import javax.inject.Inject
@@ -30,23 +29,20 @@ import javax.inject.Singleton
  * Single writer for custom thermal profiles.
  *
  * Responsibilities:
- *  1. Read/write JSON to Settings.System["mithermal_custom_profiles"] (the same
- *     key ThermalController observes, so profiles are picked up automatically).
- *  2. Apply a profile directly to the Rust daemon via chunked system properties
- *     (mirrors ThermalController.applyCustomProfileByIndex) for Test/Apply Now.
+ *  1. Read/write JSON to [GameSpacePrefs] ("mithermal_custom_profiles") observed
+ *     by [ThermalController].
+ *  2. Apply a profile directly to [ThermalController]'s built-in 1 Hz curve loop
+ *     (and daemon properties) for Test/Apply Now.
  *  3. Validate and snap all frequencies to real kernel OPP tables via [PerfTuner].
  */
 @Singleton
 class CustomProfileRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val perfTuner: PerfTuner,
+    private val thermalController: ThermalController,
 ) {
-    private val resolver = context.contentResolver
-
     fun loadAll(): List<CustomThermalProfile> {
-        val json = Settings.System.getStringForUser(
-            resolver, CustomProfileContract.KEY_CUSTOM_PROFILES, UserHandle.USER_CURRENT
-        )
+        val json = GameSpacePrefs.getString(context, CustomProfileContract.KEY_CUSTOM_PROFILES)
         if (json.isNullOrEmpty()) return emptyList()
         return try {
             val arr = JSONArray(json)
@@ -110,10 +106,7 @@ class CustomProfileRepository @Inject constructor(
     private fun writeAll(profiles: List<CustomThermalProfile>) {
         val arr = JSONArray()
         profiles.forEach { arr.put(it.toJson()) }
-        Settings.System.putStringForUser(
-            resolver, CustomProfileContract.KEY_CUSTOM_PROFILES,
-            arr.toString(), UserHandle.USER_CURRENT
-        )
+        GameSpacePrefs.putString(context, CustomProfileContract.KEY_CUSTOM_PROFILES, arr.toString())
     }
 
     /**
@@ -148,9 +141,10 @@ class CustomProfileRepository @Inject constructor(
         val errors = mutableListOf<String>()
         if (profile.name.isBlank()) errors.add("Profile name is required")
 
-        val clusterNames = listOf("Silver", "Gold", "Gold+", "Prime")
+        val fallbackNames = listOf("Silver", "Gold", "Prime", "Extra")
         profile.clusters.forEachIndexed { c, levels ->
-            val label = clusterNames.getOrElse(c) { "CPU$c" }
+            val label = perfTuner.cpuClusters.firstOrNull { it.index == c }?.name
+                ?: fallbackNames.getOrElse(c) { "CPU$c" }
             levels.forEachIndexed { i, lv ->
                 if (lv.clrMc >= lv.trigMc) {
                     errors.add("$label level ${i + 1}: clear temp must be below trigger")
@@ -170,44 +164,14 @@ class CustomProfileRepository @Inject constructor(
     }
 
     /**
-     * Apply a profile directly to the mi_thermal_engine daemon without waiting
-     * for the ContentObserver. Mirrors ThermalController.applyCustomProfileByIndex:
-     *  - clusters JSON chunked at 88 bytes
-     *  - GPU/MON/SIC written BEFORE the seq bump (prevents torn reads)
-     *  - seq incremented to trigger daemon reload
+     * Apply a profile directly to ThermalController's 1 Hz custom curve engine
+     * (and mirror properties for mi_thermal_engine if present).
      */
     fun applyToDaemon(profile: CustomThermalProfile) {
         normalize(profile)
-        val clustersJson = profile.toJson().getJSONArray("clusters").toString()
-        val chunks = clustersJson.chunked(CustomProfileContract.PROP_CHUNK_SIZE)
-        if (chunks.size > CustomProfileContract.PROP_CHUNK_MAX) {
-            Log.e(TAG, "Profile too large: ${clustersJson.length} bytes")
-            return
-        }
-        chunks.forEachIndexed { i, chunk ->
-            SystemProperties.set("${CustomProfileContract.PROP_PREFIX}$i", chunk)
-        }
-        SystemProperties.set(CustomProfileContract.PROP_GPU, buildGpuCsv(profile))
-        SystemProperties.set(
-            CustomProfileContract.PROP_MON,
-            "${profile.monitor.boostMc},${profile.monitor.hotplugMc}," +
-                    "${profile.monitor.backlightMc},${profile.monitor.backlightCap}"
-        )
-        SystemProperties.set(
-            CustomProfileContract.PROP_SIC,
-            "${profile.sic.targetMc},${profile.sic.maxFccUa}"
-        )
-        SystemProperties.set(CustomProfileContract.PROP_COUNT, chunks.size.toString())
-        val seq = SystemProperties.getLong(CustomProfileContract.PROP_SEQ, 0L)
-        SystemProperties.set(CustomProfileContract.PROP_SEQ, (seq + 1).toString())
-        SystemProperties.set(CustomProfileContract.PROP_SS_PROFILE, "custom")
-        Log.i(TAG, "Profile '${profile.name}' applied to daemon (${chunks.size} chunks)")
+        thermalController.applyCustomProfileDirect(profile)
+        Log.i(TAG, "Profile '${profile.name}' applied directly via ThermalController")
     }
-
-    private fun buildGpuCsv(profile: CustomThermalProfile): String =
-        profile.gpuLevels
-            .filter { it.trigMc > 0 && it.freq > 0 }
-            .joinToString(";") { "${it.trigMc},${it.clrMc},${it.freq}" }
 
     companion object {
         private const val TAG = "CustomProfileRepo"

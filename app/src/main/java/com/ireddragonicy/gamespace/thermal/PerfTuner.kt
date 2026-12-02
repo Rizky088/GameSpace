@@ -44,7 +44,7 @@ import javax.inject.Singleton
  * only ever tightened, never fought over.
  */
 @Singleton
-class PerfTuner @Inject constructor(@ApplicationContext context: Context) {
+class PerfTuner @Inject constructor(@ApplicationContext private val appContext: Context) {
 
     /** Immutable hardware description of one cpufreq policy (cluster). */
     data class CpuCluster(
@@ -88,7 +88,7 @@ class PerfTuner @Inject constructor(@ApplicationContext context: Context) {
                 gpuMinHz == null && gpuMaxHz == null && gpuGovernor == null
     }
 
-    private val prefs = context.getSharedPreferences("perf_tuner", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("perf_tuner", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Detected clusters — probed lazily on first use (IO thread). */
@@ -104,8 +104,32 @@ class PerfTuner @Inject constructor(@ApplicationContext context: Context) {
 
     // ── Hardware probing ────────────────────────────────────────────────────
 
-    private fun probeCpuClusters(): List<CpuCluster> =
-        ThermalNodes.CPU_POLICY_DIRS.withIndex().mapNotNull { (i, dir) ->
+    private fun probeCpuClusters(): List<CpuCluster> {
+        val dynamic = com.ireddragonicy.gamespace.device.DeviceProfiles.get(appContext).cpuClusters
+        if (dynamic.isNotEmpty()) {
+            return dynamic.mapIndexedNotNull { i, spec ->
+                val dir = spec.policyDir
+                val hwMin = spec.hwMinKhz.takeIf { it > 0L }
+                    ?: KernelNodeIO.readLong(ThermalNodes.cpuHwMin(dir))
+                    ?: return@mapIndexedNotNull null
+                val hwMax = spec.hwMaxKhz.takeIf { it > 0L }
+                    ?: KernelNodeIO.readLong(ThermalNodes.cpuHwMax(dir))
+                    ?: return@mapIndexedNotNull null
+                CpuCluster(
+                    index = i,
+                    name = spec.name,
+                    policyDir = dir,
+                    availableKhz = KernelNodeIO
+                        .readLongList(ThermalNodes.cpuAvailableFreqs(dir)).sorted(),
+                    governors = KernelNodeIO
+                        .readTokenList(ThermalNodes.cpuAvailableGovernors(dir)),
+                    hwMinKhz = hwMin,
+                    hwMaxKhz = hwMax,
+                    defaultGovernor = KernelNodeIO.read(ThermalNodes.cpuGovernor(dir)) ?: "walt",
+                )
+            }
+        }
+        return ThermalNodes.CPU_POLICY_DIRS.withIndex().mapNotNull { (i, dir) ->
             if (!KernelNodeIO.exists(dir)) return@mapNotNull null
             val hwMin = KernelNodeIO.readLong(ThermalNodes.cpuHwMin(dir)) ?: return@mapNotNull null
             val hwMax = KernelNodeIO.readLong(ThermalNodes.cpuHwMax(dir)) ?: return@mapNotNull null
@@ -122,6 +146,7 @@ class PerfTuner @Inject constructor(@ApplicationContext context: Context) {
                 defaultGovernor = KernelNodeIO.read(ThermalNodes.cpuGovernor(dir)) ?: "walt",
             )
         }
+    }
 
     private fun probeGpu(): GpuInfo {
         val freqs = KernelNodeIO.readLongList(ThermalNodes.GPU_AVAILABLE_FREQS).sorted()

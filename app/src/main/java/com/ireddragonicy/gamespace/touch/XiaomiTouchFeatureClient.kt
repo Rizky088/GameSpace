@@ -168,18 +168,30 @@ object XiaomiTouchFeatureClient {
     private const val DISPLAY_PRIMARY = 0
 
     // ──────────────────────────────────────────────────────────────────
-    // Cached service binder
+    // Cached service binder + /dev/xiaomi-touch ioctl fallback (sheng)
     // ──────────────────────────────────────────────────────────────────
+
+    private const val TOUCH_DEVICE = "/dev/xiaomi-touch"
+    private val HELPER_PATHS = arrayOf(
+        "/data/adb/modules/gamespace_sheng/bin/gamespace_touch",
+        "/system/bin/gamespace_touch",
+    )
 
     @Volatile
     private var cachedBinder: IBinder? = null
+
+    @Volatile
+    private var cachedHelperPath: String? = null
+
+    @Volatile
+    private var helperChecked = false
 
     private fun getService(): IBinder? {
         cachedBinder?.let {
             if (it.isBinderAlive) return it
             cachedBinder = null
         }
-        return ServiceManager.getService(SERVICE_NAME)?.also {
+        return runCatching { ServiceManager.getService(SERVICE_NAME) }.getOrNull()?.also {
             cachedBinder = it
             try {
                 it.linkToDeath({ cachedBinder = null }, 0)
@@ -187,39 +199,66 @@ object XiaomiTouchFeatureClient {
         }
     }
 
+    private fun resolveNativeHelper(): String? {
+        if (helperChecked) return cachedHelperPath
+        synchronized(this) {
+            if (!helperChecked) {
+                val root = com.ireddragonicy.gamespace.root.RootShell
+                cachedHelperPath = if (root.isRootAvailable && root.exists(TOUCH_DEVICE)) {
+                    HELPER_PATHS.firstOrNull { root.execSuccess("[ -x ${root.quote(it)} ]") }
+                } else {
+                    null
+                }
+                helperChecked = true
+                if (cachedHelperPath != null) {
+                    Log.i(TAG, "Using /dev/xiaomi-touch ioctl bridge: $cachedHelperPath")
+                }
+            }
+        }
+        return cachedHelperPath
+    }
+
+    /** Map HyperOS AIDL touch mode IDs to Xiaomi kernel xiaomi_touch.h MODE_CMD IDs. */
+    private fun mapToKernelTouchMode(modeId: Int): Int? = when (modeId) {
+        MODE_GAME_START -> 0             // Touch_Game_Mode
+        MODE_DYNAMIC_RATE_APPS -> 1      // Touch_Active_MODE
+        MODE_TUNE_TOUCH_UP_THRESHOLD -> 2 // Touch_UP_THRESHOLD
+        MODE_TUNE_JITTER_TOLERANCE -> 3  // Touch_Tolerance
+        MODE_TUNE_AIM_SENSITIVITY -> 4   // Touch_Aim_Sensitivity
+        MODE_TUNE_TAP_STABILITY -> 5     // Touch_Tap_Stability
+        MODE_EXPERT_PRESET -> 6          // Touch_Expert_Mode
+        MODE_TUNE_EDGE_FILTER -> 7       // Touch_Edge_Filter
+        MODE_PANEL_ORIENTATION -> 8      // Touch_Panel_Orientation
+        MODE_SUPER_REPORT_RATE -> 9      // Touch_Report_Rate
+        else -> null
+    }
+
     /**
-     * Whether the Xiaomi touch feature HAL is available on this device.
+     * Whether Xiaomi touch feature control is available (either AIDL HAL or
+     * /dev/xiaomi-touch ioctl bridge on AOSPA sheng).
      */
     val isAvailable: Boolean
-        get() = getService() != null
+        get() = getService() != null || resolveNativeHelper() != null
+
+    val isUsingIoctlBridge: Boolean
+        get() = getService() == null && resolveNativeHelper() != null
 
     // ──────────────────────────────────────────────────────────────────
     // Core API
     // ──────────────────────────────────────────────────────────────────
 
-    /**
-     * Set a touch mode value on the primary display.
-     *
-     * @param modeId One of the MODE_* constants
-     * @param value  The value to set (mode-specific)
-     * @return true if the HAL call succeeded, false otherwise
-     */
     fun setTouchMode(modeId: Int, value: Int): Boolean {
         return setTouchMode(DISPLAY_PRIMARY, modeId, value)
     }
 
-    /**
-     * Set a touch mode value on a specific display.
-     *
-     * @param displayId Display ID (0 = primary)
-     * @param modeId    One of the MODE_* constants
-     * @param value     The value to set (mode-specific)
-     * @return true if the HAL call succeeded, false otherwise
-     */
     fun setTouchMode(displayId: Int, modeId: Int, value: Int): Boolean {
-        val binder = getService() ?: run {
-            Log.w(TAG, "setTouchMode($modeId, $value) — service unavailable")
-            return false
+        val binder = getService()
+        if (binder == null) {
+            val helper = resolveNativeHelper() ?: return false
+            val kernelMode = mapToKernelTouchMode(modeId) ?: return false
+            return com.ireddragonicy.gamespace.root.RootShell.execSuccess(
+                "$helper set $kernelMode $value 2>/dev/null"
+            )
         }
 
         val data = Parcel.obtain()
@@ -247,11 +286,23 @@ object XiaomiTouchFeatureClient {
         }
     }
 
-    /**
-     * Helper to read an integer from a mode getter transact.
-     */
     private fun getModeInt(transactCode: Int, displayId: Int, modeId: Int): Int {
-        val binder = getService() ?: return -1
+        val binder = getService()
+        if (binder == null) {
+            val helper = resolveNativeHelper() ?: return -1
+            val kernelMode = mapToKernelTouchMode(modeId) ?: return -1
+            val cmd = when (transactCode) {
+                TRANSACT_GET_MODE_CUR_VALUE -> "get"
+                TRANSACT_GET_MODE_DEFAULT_VALUE -> "def"
+                TRANSACT_GET_MODE_MIN_VALUE -> "min"
+                TRANSACT_GET_MODE_MAX_VALUE -> "max"
+                else -> return -1
+            }
+            val out = com.ireddragonicy.gamespace.root.RootShell.exec(
+                "$helper $cmd $kernelMode 2>/dev/null"
+            )?.trim()
+            return out?.toIntOrNull() ?: -1
+        }
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
@@ -278,9 +329,6 @@ object XiaomiTouchFeatureClient {
     fun getModeMinValue(modeId: Int): Int = getModeInt(TRANSACT_GET_MODE_MIN_VALUE, DISPLAY_PRIMARY, modeId)
     fun getModeMaxValue(modeId: Int): Int = getModeInt(TRANSACT_GET_MODE_MAX_VALUE, DISPLAY_PRIMARY, modeId)
 
-    /**
-     * Get an integer array for a specific mode value query.
-     */
     fun getModeValue(modeId: Int): IntArray? {
         val binder = getService() ?: return null
         val data = Parcel.obtain()
@@ -304,20 +352,8 @@ object XiaomiTouchFeatureClient {
         }
     }
 
-    /**
-     * Associate a package name with a touch mode (for per-app whitelist modes).
-     *
-     * Used with modes like MODE_GAME_PACKAGE_NAME, MODE_SUPER_TOUCH_APP,
-     * MODE_HOT_AREA_APP_SET_LIST, etc.
-     *
-     * @param modeId      One of the MODE_* constants
-     * @param packageName The package name(s), comma-separated for lists
-     */
     fun setModePackageName(modeId: Int, packageName: String): Boolean {
-        val binder = getService() ?: run {
-            Log.w(TAG, "setModePackageName($modeId) — service unavailable")
-            return false
-        }
+        val binder = getService() ?: return false
 
         val data = Parcel.obtain()
         val reply = Parcel.obtain()

@@ -42,8 +42,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 import javax.inject.Inject
 
-@AndroidEntryPoint(ComponentActivity::class)
-class FpsStatsActivity : Hilt_FpsStatsActivity() {
+@AndroidEntryPoint
+class FpsStatsActivity : ComponentActivity() {
 
     @Inject lateinit var repository: FpsStatsRepository
 
@@ -120,8 +120,14 @@ fun FpsStatsListScreen(
         ) {
             // Device Info Header
             item {
+                val platform = remember {
+                    runCatching { SystemProperties.get("ro.board.platform", Build.BOARD) }
+                        .getOrDefault(Build.BOARD)
+                        .ifEmpty { Build.BOARD }
+                        .uppercase()
+                }
                 DeviceInfoCard(
-                    platform = SystemProperties.get("ro.board.platform", "unknown").uppercase(),
+                    platform = platform,
                     model = Build.MODEL,
                     osVersion = "Android ${Build.VERSION.RELEASE}",
                     profile = "---",

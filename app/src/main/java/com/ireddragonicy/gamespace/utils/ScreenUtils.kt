@@ -18,21 +18,46 @@
 package com.ireddragonicy.gamespace.utils
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.view.WindowManager
-import com.android.internal.util.ScreenshotHelper
+import com.ireddragonicy.gamespace.root.RootShell
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 import javax.inject.Inject
 
 class ScreenUtils @Inject constructor(private val context: Context) {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val executor = Executors.newSingleThreadExecutor()
 
     fun takeScreenshot(onComplete: ((Uri?) -> Unit)? = null) {
-        ScreenshotHelper(context).takeScreenshot(
-            WindowManager.TAKE_SCREENSHOT_FULLSCREEN,
-            WindowManager.ScreenshotSource.SCREENSHOT_GLOBAL_ACTIONS, handler
-        ) { handler.post { onComplete?.invoke(it) } }
+        executor.execute {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "Screenshots"
+            )
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val outFile = File(dir, "Screenshot_${stamp}_GameSpace.png")
+            val ok = RootShell.execSuccess(
+                "mkdir -p ${RootShell.quote(dir.absolutePath)} && screencap -p ${RootShell.quote(outFile.absolutePath)}"
+            )
+            if (ok) {
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(outFile.absolutePath),
+                    arrayOf("image/png"),
+                ) { _, uri ->
+                    handler.post { onComplete?.invoke(uri ?: Uri.fromFile(outFile)) }
+                }
+            } else {
+                handler.post { onComplete?.invoke(null) }
+            }
+        }
     }
 }

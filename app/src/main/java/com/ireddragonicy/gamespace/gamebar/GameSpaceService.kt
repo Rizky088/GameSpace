@@ -15,105 +15,326 @@
  */
 package com.ireddragonicy.gamespace.gamebar
 
+import android.app.ActivityManager
+import android.app.GameManager
+import android.app.IProcessObserver
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.Process
-import android.os.RemoteException
-import android.os.ServiceManager
 import android.util.Log
-import com.android.internal.app.IGameSpaceCallback
-import com.android.internal.app.IGameSpaceService
-
-import dagger.hilt.android.AndroidEntryPoint
-
+import com.ireddragonicy.gamespace.R
 import com.ireddragonicy.gamespace.data.GameOptimizationManager
-
+import com.ireddragonicy.gamespace.data.PerAppSettingStore
+import com.ireddragonicy.gamespace.data.SystemSettings
+import com.ireddragonicy.gamespace.data.UserGame
+import com.ireddragonicy.gamespace.root.FrameworkCompat
+import com.ireddragonicy.gamespace.root.RootShell
+import com.ireddragonicy.gamespace.thermal.ThermalController
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-@AndroidEntryPoint(Service::class)
-class GameSpaceService : Hilt_GameSpaceService() {
+/**
+ * Persistent foreground game detector for AOSPA/Magisk (replaces AxionOS's
+ * framework-only `IGameSpaceService`).
+ *
+ * Uses `IProcessObserver` (instant) plus a 1.5 s fallback poller
+ * (ActivityManager -> UsageStatsManager -> RootShell dumpsys) to detect
+ * foreground games, trigger [SessionService], auto-add CATEGORY_GAME apps,
+ * and notify [ThermalController] for per-app thermal profiles.
+ */
+@AndroidEntryPoint
+class GameSpaceService : Service() {
 
     private val TAG = "GameSpaceService"
 
-    private var gameSpaceService: IGameSpaceService? = null
+    @Inject lateinit var gameOptimization: GameOptimizationManager
+    @Inject lateinit var systemSettings: SystemSettings
+    @Inject lateinit var thermalController: ThermalController
+    @Inject lateinit var perAppStore: PerAppSettingStore
 
-    @Inject
-    lateinit var gameOptimization: GameOptimizationManager
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var monitorJob: Job? = null
 
-    private val callback = object : IGameSpaceCallback.Stub() {
-        override fun onGameStart(packageName: String) {
-            Log.d(TAG, "Game started: $packageName")
-            SessionService.start(applicationContext, packageName)
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_SYSTEM)
-            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_SYSTEM)
-            gameOptimization.optimizeGameLaunch(packageName)
-        }
+    @Volatile private var activeGamePackage: String? = null
+    @Volatile private var lastObservedPackage: String? = null
+    @Volatile private var hwOverlaysDisabledByUs = false
 
-        override fun onGameLeave() {
-            Log.d(TAG, "Game left")
-            SessionService.stop(applicationContext)
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
-            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_BACKGROUND)
-        }
-    }
+    private val ignoredTransientPackages = setOf(
+        "com.ireddragonicy.gamespace",
+        "com.android.systemui",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.inputmethod.latin",
+        "com.google.android.inputmethod.latin",
+        "android",
+    )
 
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "Service created, registering callback...")
-        registerCallback()
-        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-        Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
-        Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_BACKGROUND)
+        Log.i(TAG, "GameSpaceService starting (Magisk/sheng monitor)")
+        startAsForeground()
+        registerProcessObserver()
+        startForegroundPolling()
+        setBackgroundPriority()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
         when (intent?.action) {
             "game_start" -> {
-                intent.getStringExtra("package_name")?.let {
-                    SessionService.start(applicationContext, it)
+                intent.getStringExtra("package_name")?.let { pkg ->
+                    serviceScope.launch { enterGame(pkg) }
                 }
             }
-            "game_stop" -> SessionService.stop(applicationContext)
+            "game_stop" -> {
+                serviceScope.launch { leaveGame() }
+            }
         }
         return START_STICKY
     }
 
-    private fun registerCallback() {
-        gameSpaceService = IGameSpaceService.Stub.asInterface(
-            ServiceManager.getService("game_space")
-        )
-
-        if (gameSpaceService != null) {
-            try {
-                gameSpaceService?.registerCallback(callback)
-                Log.i(TAG, "Callback registered successfully")
-            } catch (e: RemoteException) {
-                Log.e(TAG, "Failed to register callback", e)
-            }
-        } else {
-            Log.e(TAG, "game_space service not available")
-        }
-    }
-
     override fun onDestroy() {
-        super.onDestroy()
-        unregisterCallback()
-    }
-
-    private fun unregisterCallback() {
-        if (gameSpaceService != null) {
-            try {
-                gameSpaceService?.unregisterCallback(callback)
-                Log.i(TAG, "Callback unregistered")
-            } catch (e: RemoteException) {
-                Log.w(TAG, "Failed to unregister callback", e)
-            }
-            gameSpaceService = null
+        monitorJob?.cancel()
+        serviceScope.cancel()
+        if (hwOverlaysDisabledByUs) {
+            FrameworkCompat.setDisableHwOverlays(false)
+            hwOverlaysDisabledByUs = false
         }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startAsForeground() {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "GameSpace Monitor",
+                    NotificationManager.IMPORTANCE_MIN,
+                ).apply {
+                    description = "Detects launched games and manages thermal/game overlays"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val notif = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_game_mode)
+                .setContentTitle("GameSpace active")
+                .setContentText("Monitoring games and thermal profiles")
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        }.onFailure {
+            Log.w(TAG, "startForeground failed: ${it.message}")
+        }
+    }
+
+    private fun registerProcessObserver() {
+        val ok = FrameworkCompat.registerProcessObserver(
+            object : IProcessObserver.Stub() {
+                override fun onProcessStarted(
+                    pid: Int, processUid: Int, packageUid: Int,
+                    packageName: String?, processName: String?,
+                ) = Unit
+
+                override fun onForegroundActivitiesChanged(
+                    pid: Int, uid: Int, foregroundActivities: Boolean,
+                ) {
+                    if (foregroundActivities) {
+                        serviceScope.launch { checkForegroundNow() }
+                    }
+                }
+
+                override fun onForegroundServicesChanged(
+                    pid: Int, uid: Int, serviceTypes: Int,
+                ) = Unit
+
+                override fun onProcessDied(pid: Int, uid: Int) = Unit
+            }
+        )
+        Log.i(TAG, "Process observer registered: $ok")
+    }
+
+    private fun startForegroundPolling() {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
+            while (isActive) {
+                runCatching { checkForegroundNow() }
+                    .onFailure { Log.w(TAG, "Foreground check error: ${it.message}") }
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun checkForegroundNow() {
+        val pkg = detectForegroundPackage() ?: return
+        if (pkg == lastObservedPackage) return
+        lastObservedPackage = pkg
+
+        thermalController.onForegroundPackage(pkg)
+
+        if (pkg in ignoredTransientPackages) {
+            return
+        }
+
+        if (isTrackedGame(pkg)) {
+            if (activeGamePackage != pkg) {
+                enterGame(pkg)
+            }
+        } else {
+            if (activeGamePackage != null) {
+                leaveGame()
+            }
+        }
+    }
+
+    private fun isTrackedGame(pkg: String): Boolean {
+        val registered = systemSettings.userGames
+        if (registered.any { it.packageName == pkg }) return true
+
+        if (!systemSettings.autoGameDetect) return false
+
+        val isCategoryGame = runCatching {
+            val ai = packageManager.getApplicationInfo(pkg, 0)
+            ai.category == ApplicationInfo.CATEGORY_GAME
+        }.getOrDefault(false)
+
+        if (isCategoryGame) {
+            Log.i(TAG, "Auto-detected CATEGORY_GAME app: $pkg")
+            val updated = registered.toMutableList().apply { add(UserGame(pkg)) }
+            systemSettings.userGames = updated
+            return true
+        }
+        return false
+    }
+
+    private fun enterGame(packageName: String) {
+        Log.i(TAG, "Game started: $packageName")
+        activeGamePackage = packageName
+        SessionService.start(applicationContext, packageName)
+
+        runCatching {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            FrameworkCompat.setThreadGroupAndCpuset(Process.myTid(), FrameworkCompat.THREAD_GROUP_SYSTEM)
+            FrameworkCompat.setProcessGroup(Process.myPid(), FrameworkCompat.THREAD_GROUP_SYSTEM)
+        }
+
+        runCatching { gameOptimization.optimizeGameLaunch(packageName) }
+
+        // Apply per-game native downscale & GPU composition
+        val resFactor = perAppStore.resolution(packageName).toFloatOrNull() ?: 1.0f
+        if (resFactor < 0.99f) {
+            val gm = getSystemService(GameManager::class.java)
+            FrameworkCompat.applyNativeDownscale(gm, packageName, resFactor)
+        }
+
+        if (perAppStore.gpuComposition(packageName)) {
+            FrameworkCompat.setDisableHwOverlays(true)
+            hwOverlaysDisabledByUs = true
+        }
+
+        // Sync per-game graphics props for Phase 2 / EGL tuning
+        syncPerGameProps(packageName)
+    }
+
+    private fun leaveGame() {
+        val prev = activeGamePackage ?: return
+        Log.i(TAG, "Game left: $prev")
+        activeGamePackage = null
+        SessionService.stop(applicationContext)
+
+        if (hwOverlaysDisabledByUs) {
+            FrameworkCompat.setDisableHwOverlays(false)
+            hwOverlaysDisabledByUs = false
+        }
+
+        setBackgroundPriority()
+    }
+
+    private fun syncPerGameProps(pkg: String) {
+        val mult = perAppStore.afmeMultiplier(pkg)
+        RootShell.setPropAsync("persist.sys.afme.enable", if (mult > 0) "1" else "0")
+        if (mult > 0) RootShell.setPropAsync("persist.sys.afme.multiplier", mult.toString())
+
+        val sgsr = perAppStore.sgsrMode(pkg)
+        RootShell.setPropAsync("persist.sys.sgsr.enable", if (sgsr > 0) "1" else "0")
+        if (sgsr > 0) RootShell.setPropAsync("persist.sys.sgsr.mode", sgsr.toString())
+
+        val msaa = perAppStore.gpuMsaa(pkg)
+        RootShell.setPropAsync("debug.egl.force_msaa", msaa.toString())
+    }
+
+    private fun setBackgroundPriority() {
+        runCatching {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            FrameworkCompat.setThreadGroupAndCpuset(Process.myTid(), FrameworkCompat.THREAD_GROUP_BACKGROUND)
+            FrameworkCompat.setProcessGroup(Process.myPid(), FrameworkCompat.THREAD_GROUP_BACKGROUND)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectForegroundPackage(): String? {
+        // 1. Privileged ActivityManager.getRunningTasks (fast, zero-fork)
+        runCatching {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val top = am?.getRunningTasks(1)?.firstOrNull()?.topActivity?.packageName
+            if (!top.isNullOrEmpty()) return top
+        }
+
+        // 2. UsageStatsManager recent ACTIVITY_RESUMED event
+        runCatching {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            val now = System.currentTimeMillis()
+            val events = usm?.queryEvents(now - 15_000L, now)
+            val event = UsageEvents.Event()
+            var latestPkg: String? = null
+            while (events != null && events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && !event.packageName.isNullOrEmpty()) {
+                    latestPkg = event.packageName
+                }
+            }
+            if (!latestPkg.isNullOrEmpty()) return latestPkg
+        }
+
+        // 3. RootShell fallback via dumpsys activity
+        if (RootShell.isRootAvailable) {
+            val out = RootShell.exec(
+                "dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity'"
+            )
+            if (!out.isNullOrEmpty()) {
+                val match = RESUMED_PKG_REGEX.find(out)
+                if (match != null) return match.groupValues[1]
+            }
+        }
+        return null
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "gamespace_monitor"
+        private const val NOTIF_ID = 4101
+        private const val POLL_INTERVAL_MS = 1500L
+        private val RESUMED_PKG_REGEX = Regex("""\s([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)/""")
+    }
 }

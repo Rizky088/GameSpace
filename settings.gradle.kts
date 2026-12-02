@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "GameSpace"
-include (":app")
+include(":app", ":hiddenapi-stubs")

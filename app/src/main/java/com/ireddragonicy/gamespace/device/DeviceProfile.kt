@@ -12,6 +12,8 @@ package com.ireddragonicy.gamespace.device
 import android.content.Context
 import android.os.Build
 import android.os.SystemProperties
+import com.ireddragonicy.gamespace.root.RootShell
+import com.ireddragonicy.gamespace.thermal.KernelNodeIO
 import java.io.File
 
 data class ThermalZoneSpec(
@@ -85,15 +87,17 @@ data class DeviceProfile(
         get() = cpuClusters.lastOrNull()?.policyDir
 
     private fun fallbackCpuTempPaths(): List<String> = listOf(
-        "/sys/class/thermal/thermal_zone9/temp"
+        "/sys/class/thermal/thermal_zone53/temp",
+        "/sys/class/thermal/thermal_zone9/temp",
     )
 
     private fun fallbackGpuTempPaths(): List<String> = listOf(
-        "/sys/class/thermal/thermal_zone24/temp"
+        "/sys/class/thermal/thermal_zone33/temp",
+        "/sys/class/thermal/thermal_zone24/temp",
     )
 
     private fun fallbackDdrTempPath(): String? =
-        "/sys/class/thermal/thermal_zone23/temp"
+        "/sys/class/thermal/thermal_zone25/temp"
 }
 
 object DeviceProfiles {
@@ -113,9 +117,13 @@ object DeviceProfiles {
         val battery = scanBattery()
         val color = detectColorModeMap(context)
 
+        val platform = runCatching {
+            SystemProperties.get("ro.board.platform", Build.BOARD)
+        }.getOrDefault(Build.BOARD).ifEmpty { Build.BOARD }
+
         return DeviceProfile(
             model = Build.MODEL,
-            platform = SystemProperties.get("ro.board.platform", "unknown"),
+            platform = platform,
             thermalZones = thermalZones,
             cpuClusters = cpuClusters,
             gpu = gpu,
@@ -135,28 +143,51 @@ object DeviceProfiles {
                 val typeFile = File("/sys/class/thermal/thermal_zone$i/type")
                 val tempFile = File("/sys/class/thermal/thermal_zone$i/temp")
                 if (!typeFile.exists() || !tempFile.exists()) continue
-                val type = runCatching { typeFile.readText().trim() }.getOrDefault("zone$i")
-                zones.add(
-                    ThermalZoneSpec(
-                        index = i,
-                        type = type,
-                        tempPath = tempFile.absolutePath,
+                val type = runCatching { typeFile.readText().trim() }.getOrNull() ?: continue
+                if (type.isNotEmpty()) {
+                    zones.add(
+                        ThermalZoneSpec(
+                            index = i,
+                            type = type,
+                            tempPath = tempFile.absolutePath,
+                        )
                     )
-                )
+                }
             }
         }
 
+        // Single-shot root scan when SELinux hides /sys/class/thermal from app domain
+        if (zones.isEmpty() && RootShell.isRootAvailable) {
+            val out = RootShell.exec(
+                "for z in /sys/class/thermal/thermal_zone*; do " +
+                    "[ -r \"\$z/type\" ] && [ -e \"\$z/temp\" ] && " +
+                    "echo \"\${z##*thermal_zone}|\$(cat \"\$z/type\" 2>/dev/null)|\$z/temp\"; done"
+            )
+            out?.lineSequence()?.forEach { line ->
+                val parts = line.split('|')
+                if (parts.size == 3) {
+                    val idx = parts[0].trim().toIntOrNull() ?: return@forEach
+                    val type = parts[1].trim()
+                    val tempPath = parts[2].trim()
+                    if (type.isNotEmpty() && tempPath.isNotEmpty()) {
+                        zones.add(ThermalZoneSpec(idx, type, tempPath))
+                    }
+                }
+            }
+            zones.sortBy { it.index }
+        }
+
         if (zones.isEmpty()) {
-            // Legacy POCO F7 fallback
-            val cpu = intArrayOf(1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
-            val gpu = intArrayOf(24, 25, 26, 27, 28, 29)
+            // Fallback for SM8550/sheng & SM8735/onyx
+            val cpu = intArrayOf(1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 53)
+            val gpu = intArrayOf(24, 33, 34, 35, 36, 37, 38, 39, 40)
             cpu.forEach {
                 zones.add(ThermalZoneSpec(it, "cpu-fallback-$it", "/sys/class/thermal/thermal_zone$it/temp"))
             }
             gpu.forEach {
                 zones.add(ThermalZoneSpec(it, "gpu-fallback-$it", "/sys/class/thermal/thermal_zone$it/temp"))
             }
-            zones.add(ThermalZoneSpec(23, "ddr-fallback", "/sys/class/thermal/thermal_zone23/temp"))
+            zones.add(ThermalZoneSpec(25, "ddr-fallback", "/sys/class/thermal/thermal_zone25/temp"))
         }
 
         return zones
@@ -165,46 +196,31 @@ object DeviceProfiles {
     private fun scanCpuClusters(): List<CpuClusterSpec> {
         val result = mutableListOf<CpuClusterSpec>()
         runCatching {
-            val base = File("/sys/devices/system/cpu/cpufreq")
-            val policies = base.listFiles()
-                ?.filter { it.isDirectory && it.name.startsWith("policy") }
-                ?.sortedBy { it.name.removePrefix("policy").toIntOrNull() ?: 0 }
-                ?: emptyList()
+            val policyNames = KernelNodeIO.listDir("/sys/devices/system/cpu/cpufreq")
+                .filter { it.startsWith("policy") }
+                .sortedBy { it.removePrefix("policy").toIntOrNull() ?: 0 }
 
-            policies.forEach { policyDir ->
-                val policyIndex = policyDir.name.removePrefix("policy").toIntOrNull() ?: return@forEach
-                val affected = File(policyDir, "affected_cpus")
-                    .takeIf { it.exists() }
-                    ?.readText()
-                    ?.trim()
-                    ?.split(" ")
+            policyNames.forEach { policyName ->
+                val policyIndex = policyName.removePrefix("policy").toIntOrNull() ?: return@forEach
+                val dir = "/sys/devices/system/cpu/cpufreq/$policyName"
+                val affected = KernelNodeIO.read("$dir/affected_cpus")
+                    ?.split(' ', '\t', '\n')
                     ?.mapNotNull { it.toIntOrNull() }
                     ?: emptyList()
-
-                val min = File(policyDir, "cpuinfo_min_freq")
-                    .takeIf { it.exists() }
-                    ?.readText()
-                    ?.trim()
-                    ?.toLongOrNull()
-                    ?: 0L
-
-                val max = File(policyDir, "cpuinfo_max_freq")
-                    .takeIf { it.exists() }
-                    ?.readText()
-                    ?.trim()
-                    ?.toLongOrNull()
-                    ?: 0L
+                val min = KernelNodeIO.readLong("$dir/cpuinfo_min_freq") ?: 0L
+                val max = KernelNodeIO.readLong("$dir/cpuinfo_max_freq") ?: 0L
+                if (max <= 0L) return@forEach
 
                 val name = when {
-                    max > 3_100_000L -> "Prime"
-                    max > 2_500_000L -> "Gold"
+                    max > 3_050_000L -> "Prime"
+                    max > 2_450_000L -> "Gold"
                     else -> "Silver"
                 }
 
                 result.add(
                     CpuClusterSpec(
                         policyIndex = policyIndex,
-                        policyDir = policyDir.absolutePath,
+                        policyDir = dir,
                         cpuIds = affected,
                         name = name,
                         hwMinKhz = min,
@@ -215,25 +231,30 @@ object DeviceProfiles {
         }
 
         if (result.isEmpty()) {
-            // Legacy POCO F7 fallback
+            // Known Qualcomm layouts: sheng (0,3,7) and onyx (0,2,5,7)
             listOf(
-                Triple(0, listOf(0, 1), "Silver"),
+                Triple(0, listOf(0, 1, 2), "Silver"),
                 Triple(2, listOf(2, 3, 4), "Gold"),
+                Triple(3, listOf(3, 4, 5, 6), "Gold"),
                 Triple(5, listOf(5, 6), "Gold+"),
                 Triple(7, listOf(7), "Prime"),
             ).forEach { (policy, ids, name) ->
                 val dir = "/sys/devices/system/cpu/cpufreq/policy$policy"
-                if (File(dir).exists()) {
-                    result.add(
-                        CpuClusterSpec(
-                            policyIndex = policy,
-                            policyDir = dir,
-                            cpuIds = ids,
-                            name = name,
-                            hwMinKhz = File(dir, "cpuinfo_min_freq").readText().trim().toLongOrNull() ?: 0L,
-                            hwMaxKhz = File(dir, "cpuinfo_max_freq").readText().trim().toLongOrNull() ?: 0L,
+                if (KernelNodeIO.exists(dir)) {
+                    val min = KernelNodeIO.readLong("$dir/cpuinfo_min_freq") ?: 0L
+                    val max = KernelNodeIO.readLong("$dir/cpuinfo_max_freq") ?: 0L
+                    if (max > 0L) {
+                        result.add(
+                            CpuClusterSpec(
+                                policyIndex = policy,
+                                policyDir = dir,
+                                cpuIds = ids,
+                                name = name,
+                                hwMinKhz = min,
+                                hwMaxKhz = max,
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -242,44 +263,42 @@ object DeviceProfiles {
     }
 
     private fun scanGpu(): GpuSpec? {
-        val kgsl = File("/sys/class/kgsl/kgsl-3d0")
-        if (kgsl.exists()) {
+        val kgsl = "/sys/class/kgsl/kgsl-3d0"
+        if (KernelNodeIO.exists(kgsl)) {
             return GpuSpec(
-                baseDir = kgsl.absolutePath,
+                baseDir = kgsl,
                 curFreqPaths = listOf(
-                    "${kgsl.absolutePath}/gpuclk",
-                    "${kgsl.absolutePath}/devfreq/cur_freq",
+                    "$kgsl/gpuclk",
+                    "$kgsl/devfreq/cur_freq",
                 ),
-                busyPercentPath = "${kgsl.absolutePath}/gpu_busy_percentage",
-                availableFreqsPath = "${kgsl.absolutePath}/gpu_available_frequencies",
-                devfreqMinPath = "${kgsl.absolutePath}/devfreq/min_freq",
-                devfreqMaxPath = "${kgsl.absolutePath}/devfreq/max_freq",
-                governorPath = "${kgsl.absolutePath}/devfreq/governor",
-                availableGovernorsPath = "${kgsl.absolutePath}/devfreq/available_governors",
+                busyPercentPath = "$kgsl/gpu_busy_percentage",
+                availableFreqsPath = "$kgsl/gpu_available_frequencies",
+                devfreqMinPath = "$kgsl/devfreq/min_freq",
+                devfreqMaxPath = "$kgsl/devfreq/max_freq",
+                governorPath = "$kgsl/devfreq/governor",
+                availableGovernorsPath = "$kgsl/devfreq/available_governors",
             )
         }
 
         // Generic devfreq fallback
         runCatching {
-            val devfreq = File("/sys/class/devfreq")
-            val gpuDir = devfreq.listFiles()?.firstOrNull {
-                it.name.contains("gpu", true) ||
-                    it.name.contains("kgsl", true) ||
-                    it.name.contains("3d0", true)
+            val gpuName = KernelNodeIO.listDir("/sys/class/devfreq").firstOrNull {
+                it.contains("gpu", true) || it.contains("kgsl", true) || it.contains("3d0", true)
             }
-            if (gpuDir != null && File(gpuDir, "cur_freq").exists()) {
-                return GpuSpec(
-                    baseDir = gpuDir.absolutePath,
-                    curFreqPaths = listOf("${gpuDir.absolutePath}/cur_freq"),
-                    busyPercentPath = File(gpuDir, "load").takeIf { it.exists() }?.absolutePath,
-                    availableFreqsPath = File(gpuDir, "available_frequencies")
-                        .takeIf { it.exists() }?.absolutePath,
-                    devfreqMinPath = File(gpuDir, "min_freq").takeIf { it.exists() }?.absolutePath,
-                    devfreqMaxPath = File(gpuDir, "max_freq").takeIf { it.exists() }?.absolutePath,
-                    governorPath = File(gpuDir, "governor").takeIf { it.exists() }?.absolutePath,
-                    availableGovernorsPath = File(gpuDir, "available_governors")
-                        .takeIf { it.exists() }?.absolutePath,
-                )
+            if (gpuName != null) {
+                val gpuDir = "/sys/class/devfreq/$gpuName"
+                if (KernelNodeIO.exists("$gpuDir/cur_freq")) {
+                    return GpuSpec(
+                        baseDir = gpuDir,
+                        curFreqPaths = listOf("$gpuDir/cur_freq"),
+                        busyPercentPath = "$gpuDir/load".takeIf { KernelNodeIO.exists(it) },
+                        availableFreqsPath = "$gpuDir/available_frequencies".takeIf { KernelNodeIO.exists(it) },
+                        devfreqMinPath = "$gpuDir/min_freq".takeIf { KernelNodeIO.exists(it) },
+                        devfreqMaxPath = "$gpuDir/max_freq".takeIf { KernelNodeIO.exists(it) },
+                        governorPath = "$gpuDir/governor".takeIf { KernelNodeIO.exists(it) },
+                        availableGovernorsPath = "$gpuDir/available_governors".takeIf { KernelNodeIO.exists(it) },
+                    )
+                }
             }
         }
 
@@ -287,28 +306,28 @@ object DeviceProfiles {
     }
 
     private fun scanBattery(): Quad<String?, String?, String?, String?> {
-        val battery = File("/sys/class/power_supply/battery")
-        if (battery.exists()) {
+        val battery = "/sys/class/power_supply/battery"
+        if (KernelNodeIO.exists(battery)) {
             return Quad(
-                File(battery, "temp").takeIf { it.exists() }?.absolutePath,
-                File(battery, "current_now").takeIf { it.exists() }?.absolutePath,
-                File(battery, "voltage_now").takeIf { it.exists() }?.absolutePath,
-                File(battery, "capacity").takeIf { it.exists() }?.absolutePath,
+                "$battery/temp".takeIf { KernelNodeIO.exists(it) },
+                "$battery/current_now".takeIf { KernelNodeIO.exists(it) },
+                "$battery/voltage_now".takeIf { KernelNodeIO.exists(it) },
+                "$battery/capacity".takeIf { KernelNodeIO.exists(it) },
             )
         }
 
         runCatching {
-            val base = File("/sys/class/power_supply")
-            val candidate = base.listFiles()?.firstOrNull { dir ->
-                val type = File(dir, "type").takeIf { it.exists() }?.readText()?.trim()
+            val candidate = KernelNodeIO.listDir("/sys/class/power_supply").firstOrNull { name ->
+                val type = KernelNodeIO.read("/sys/class/power_supply/$name/type")
                 type.equals("Battery", ignoreCase = true)
             }
             if (candidate != null) {
+                val dir = "/sys/class/power_supply/$candidate"
                 return Quad(
-                    File(candidate, "temp").takeIf { it.exists() }?.absolutePath,
-                    File(candidate, "current_now").takeIf { it.exists() }?.absolutePath,
-                    File(candidate, "voltage_now").takeIf { it.exists() }?.absolutePath,
-                    File(candidate, "capacity").takeIf { it.exists() }?.absolutePath,
+                    "$dir/temp".takeIf { KernelNodeIO.exists(it) },
+                    "$dir/current_now".takeIf { KernelNodeIO.exists(it) },
+                    "$dir/voltage_now".takeIf { KernelNodeIO.exists(it) },
+                    "$dir/capacity".takeIf { KernelNodeIO.exists(it) },
                 )
             }
         }
@@ -342,10 +361,14 @@ object DeviceProfiles {
             (m?.invoke(cdm) as? IntArray)?.toList() ?: emptyList()
         }.getOrDefault(emptyList())
 
-        val isXiaomiLike = Build.MANUFACTURER.equals("Xiaomi", true) ||
-            SystemProperties.get("ro.miui.ui.version.name", "").isNotEmpty()
+        val hasMiuiProp = runCatching { SystemProperties.get("ro.miui.ui.version.name", "") }
+            .getOrDefault("").isNotEmpty()
 
-        val hasVendorModes = allowed.any { it >= 256 } || isXiaomiLike
+        val hasVendorModes = if (allowed.isNotEmpty()) {
+            allowed.any { it >= 256 }
+        } else {
+            hasMiuiProp
+        }
 
         return if (hasVendorModes) {
             vendorMap to false

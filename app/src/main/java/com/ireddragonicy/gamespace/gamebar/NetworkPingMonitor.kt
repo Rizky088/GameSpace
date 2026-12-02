@@ -18,25 +18,17 @@ package com.ireddragonicy.gamespace.gamebar
 import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import com.ireddragonicy.gamespace.root.RootShell
 import kotlinx.coroutines.*
 import java.io.BufferedReader
-import java.io.File
 import java.io.InputStreamReader
-import android.os.ServiceManager
-import com.android.internal.app.IGameSpaceService
+import java.net.InetAddress
 
 /**
  * Monitors network latency (ping) to the current game's server.
  *
- * How it works:
- * 1. Reads /proc/net/tcp and /proc/net/tcp6 to find active TCP connections
- *    belonging to the game's UID.
- * 2. Filters out local/private IPs to find the remote game server.
- * 3. Runs ICMP ping to measure round-trip time (RTT).
- * 4. Exposes latencyMs as a Compose state for the UI.
- *
- * Lifecycle: call start(gameUid) when a game session begins,
- * stop() when it ends.
+ * Reads /proc/net/{tcp,tcp6,udp,udp6} via [RootShell] filtered by the game's UID,
+ * decodes remote IPv4/IPv6 addresses, and runs ICMP ping to measure RTT.
  */
 class NetworkPingMonitor {
 
@@ -50,14 +42,11 @@ class NetworkPingMonitor {
         private const val PROC_UDP6 = "/proc/net/udp6"
     }
 
-    /** Current latency in milliseconds. -1 = no connection / not started. */
     val latencyMs: MutableState<Int> = mutableStateOf(-1)
 
-    /** Last resolved server IP for display/debug. */
     var lastServerIp: String? = null
         private set
 
-    /** All connected servers and their latencies */
     val allServerPings: MutableState<List<Pair<String, Int>>> = mutableStateOf(emptyList())
 
     private var monitorJob: Job? = null
@@ -69,24 +58,19 @@ class NetworkPingMonitor {
         return hostNameCache.getOrPut(ip) {
             scope.launch {
                 try {
-                    val host = java.net.InetAddress.getByName(ip).hostName
+                    val host = InetAddress.getByName(ip).hostName
                     if (host != ip) {
                         hostNameCache[ip] = host
                     }
-                } catch (e: Exception) {
-                    // Ignore
+                } catch (_: Exception) {
                 }
             }
             ip
         }
     }
 
-    /**
-     * Start monitoring ping for the given game UID.
-     * Automatically resolves the game server IPs from socket stats.
-     */
     fun start(gameUid: Int) {
-        stop() // Cancel any previous monitor
+        stop()
         Log.i(TAG, "Starting ping monitor for UID=$gameUid")
 
         monitorJob = scope.launch {
@@ -94,7 +78,7 @@ class NetworkPingMonitor {
                 try {
                     val serverIps = resolveAllGameServerIps(gameUid)
                     if (serverIps.isNotEmpty()) {
-                        val pings = serverIps.map { ip ->
+                        val pings = serverIps.take(6).map { ip ->
                             val host = getHostName(ip)
                             val display = if (host != ip) "$host\n$ip" else ip
                             Pair(display, measurePing(ip))
@@ -102,8 +86,7 @@ class NetworkPingMonitor {
 
                         allServerPings.value = pings
                         lastServerIp = pings.firstOrNull()?.first
-                        
-                        // Set main latency badge to the lowest valid ping
+
                         val bestPing = pings.firstOrNull { it.second > 0 }?.second ?: -1
                         latencyMs.value = bestPing
                     } else {
@@ -121,7 +104,6 @@ class NetworkPingMonitor {
         }
     }
 
-    /** Stop monitoring. */
     fun stop() {
         monitorJob?.cancel()
         monitorJob = null
@@ -132,41 +114,62 @@ class NetworkPingMonitor {
     }
 
     private fun resolveAllGameServerIps(gameUid: Int): List<String> {
-        val ips = mutableSetOf<String>()
-        try {
-            val service = IGameSpaceService.Stub.asInterface(ServiceManager.getService("game_space"))
-            if (service == null) return emptyList()
+        if (!RootShell.isRootAvailable) return emptyList()
+        val ips = linkedSetOf<String>()
+        val uidStr = gameUid.toString()
 
-            val uidStr = gameUid.toString()
-            val lines = service.dumpSocketStats() ?: return emptyList()
-
-            for (line in lines) {
-                val trimmed = line.trim()
-                if (trimmed.isEmpty()) continue
-                if (!trimmed.startsWith("tcp") && !trimmed.startsWith("udp")) continue
-
-                val parts = trimmed.split("\\s+".toRegex())
-                if (parts.size < 7) continue
-
-                val remAddress = parts[4]
-                val state = parts[5]
-                val uid = parts[6]
-
+        fun scan(path: String, ipv6: Boolean, requireEstablished: Boolean) {
+            val out = RootShell.exec("cat $path 2>/dev/null") ?: return
+            for (line in out.lineSequence().drop(1)) {
+                val parts = line.trim().split(Regex("\\s+"))
+                if (parts.size < 8) continue
+                val uid = parts[7]
                 if (uid != uidStr) continue
-                if (state != "ESTABLISHED") continue
-
-                val remIpPart = remAddress.substringBeforeLast(':')
-                if (remIpPart == "0.0.0.0" || remIpPart == "::" || remIpPart == "*") continue
-
-                val cleanIp = remIpPart.removePrefix("::ffff:").removeSurrounding("[", "]")
-                if (cleanIp.isNotEmpty() && !isLocalIp(cleanIp)) {
-                    ips.add(cleanIp)
+                val stateHex = parts[3]
+                if (requireEstablished && stateHex != "01") continue
+                val remHex = parts[2].substringBefore(':')
+                val ip = if (ipv6) decodeIpv6Hex(remHex) else decodeIpv4Hex(remHex)
+                if (!ip.isNullOrEmpty() && !isLocalIp(ip)) {
+                    ips.add(ip)
                 }
             }
-        } catch (e: Throwable) {
-            Log.w(TAG, "Failed to parse socket stats", e)
+        }
+
+        runCatching {
+            scan(PROC_TCP, ipv6 = false, requireEstablished = true)
+            scan(PROC_TCP6, ipv6 = true, requireEstablished = true)
+            scan(PROC_UDP, ipv6 = false, requireEstablished = false)
+            scan(PROC_UDP6, ipv6 = true, requireEstablished = false)
+        }.onFailure {
+            Log.w(TAG, "Failed to parse /proc/net socket tables", it)
         }
         return ips.toList()
+    }
+
+    private fun decodeIpv4Hex(hex: String): String? {
+        if (hex.length != 8) return null
+        val b3 = hex.substring(0, 2).toIntOrNull(16) ?: return null
+        val b2 = hex.substring(2, 4).toIntOrNull(16) ?: return null
+        val b1 = hex.substring(4, 6).toIntOrNull(16) ?: return null
+        val b0 = hex.substring(6, 8).toIntOrNull(16) ?: return null
+        return "$b0.$b1.$b2.$b3"
+    }
+
+    private fun decodeIpv6Hex(hex: String): String? {
+        if (hex.length != 32) return null
+        // Check IPv4-mapped IPv6 (0000000000000000FFFF0000XXXXXXXX in little-endian 32-bit words)
+        if (hex.startsWith("0000000000000000FFFF0000", ignoreCase = true)) {
+            return decodeIpv4Hex(hex.substring(24, 32))
+        }
+        val bytes = ByteArray(16)
+        for (word in 0 until 4) {
+            val base = word * 8
+            for (b in 0 until 4) {
+                val byteHex = hex.substring(base + (3 - b) * 2, base + (3 - b) * 2 + 2)
+                bytes[word * 4 + b] = (byteHex.toIntOrNull(16) ?: return null).toByte()
+            }
+        }
+        return runCatching { InetAddress.getByAddress(bytes).hostAddress }.getOrNull()
     }
 
     /** Check if IP is local/private/loopback — we want public game server IPs only. */

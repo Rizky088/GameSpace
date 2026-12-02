@@ -17,37 +17,48 @@
 package com.ireddragonicy.gamespace
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
-import android.os.UserHandle
 import android.util.Log
-import dagger.hilt.android.HiltAndroidApp
 import com.ireddragonicy.gamespace.gamebar.GameSpaceService
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
 import com.ireddragonicy.gamespace.thermal.ThermalController
+import dagger.hilt.android.HiltAndroidApp
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import javax.inject.Inject
 
-@HiltAndroidApp(Application::class)
-class GameSpace : Hilt_GameSpace() {
+@HiltAndroidApp
+class GameSpace : Application() {
 
     private val TAG = "GameSpace"
 
     /**
-     * mithermald control plane — hosted here (persistent, android.uid.system)
-     * instead of system_server. Started with the process so profile/charging
-     * policy is live from boot, exactly like the old framework service.
+     * Thermal & charging control plane started with the application process
+     * so profile and bypass-charging policy stay live whenever GameSpace runs.
      */
     @Inject lateinit var thermalController: ThermalController
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        runCatching {
+            HiddenApiBypass.addHiddenApiExemptions("")
+        }.onFailure {
+            Log.w(TAG, "HiddenApiBypass initialization skipped: ${it.message}")
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "Application created")
+        GameSpacePrefs.init(this)
         thermalController.start()
         startGameSpaceService()
     }
 
-    private fun startGameSpaceService() {
+    fun startGameSpaceService() {
         try {
             val intent = Intent(this, GameSpaceService::class.java)
-            startServiceAsUser(intent, UserHandle.CURRENT)
+            startForegroundService(intent)
             Log.i(TAG, "GameSpaceService started")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start GameSpaceService", e)

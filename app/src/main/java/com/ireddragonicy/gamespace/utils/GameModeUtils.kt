@@ -21,11 +21,11 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.IDeviceIdleController
-import android.os.RemoteException
 import android.os.ServiceManager
-import android.provider.Settings
 import com.ireddragonicy.gamespace.data.GameConfig
 import com.ireddragonicy.gamespace.data.GameConfig.Companion.asConfig
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
+import com.ireddragonicy.gamespace.root.RootShell
 import javax.inject.Inject
 
 class GameModeUtils @Inject constructor(private val context: Context) {
@@ -41,33 +41,29 @@ class GameModeUtils @Inject constructor(private val context: Context) {
     }
 
     fun setIntervention(packageName: String, modeData: List<GameConfig>? = null) {
-        // Separate key and value by ;; to identify them from
-        // com.android.server.app.GameManagerService for the device_config property.
-        // Example: com.libremobileos.game;;mode=2,downscaleFactor=0.7:mode=3,downscaleFactor=0.8
         val configValue = "${packageName};;${modeData?.asConfig()}"
-        Settings.Secure.putString(
-                context.contentResolver,
-                "game_overlay",
-                configValue
-        )
+        GameSpacePrefs.putSecureString(context, "game_overlay", configValue)
     }
 
     fun setupBatteryMode(enable: Boolean) {
-        val svc = IDeviceIdleController.Stub.asInterface(
-            ServiceManager.getService(Context.DEVICE_IDLE_CONTROLLER)
-        )
-        try {
-            val isListed = svc?.isPowerSaveWhitelistApp(context.packageName) ?: false
+        val handled = runCatching {
+            val svc = IDeviceIdleController.Stub.asInterface(
+                ServiceManager.getService("deviceidle")
+            ) ?: return@runCatching false
+            val isListed = svc.isPowerSaveWhitelistApp(context.packageName)
             if (enable && !isListed) {
-                svc?.addPowerSaveWhitelistApp(context.packageName)
+                svc.addPowerSaveWhitelistApp(context.packageName)
             } else if (!enable && isListed) {
-                svc?.removePowerSaveWhitelistApp(context.packageName)
+                svc.removePowerSaveWhitelistApp(context.packageName)
             }
-        } catch (e: RemoteException) {
-            e.printStackTrace()
+            true
+        }.getOrDefault(false)
+
+        if (!handled && RootShell.isRootAvailable) {
+            val op = if (enable) "+" else "-"
+            RootShell.exec("dumpsys deviceidle whitelist $op${context.packageName} 2>/dev/null")
         }
     }
-
 
     fun findAnglePackage(): ActivityInfo? {
         val intent = Intent(ACTION_ANGLE_FOR_ANDROID)
@@ -77,10 +73,9 @@ class GameModeUtils @Inject constructor(private val context: Context) {
     }
 
     fun getAngleDriverChoice(packageName: String): String {
-        val resolver = context.contentResolver
-        val pkgsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_PACKAGES)
+        val pkgsStr = GameSpacePrefs.getGlobalString(context, DRIVER_SELECTION_PACKAGES)
             ?: return DRIVER_CHOICE_DEFAULT
-        val valsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_VALUES)
+        val valsStr = GameSpacePrefs.getGlobalString(context, DRIVER_SELECTION_VALUES)
             ?: return DRIVER_CHOICE_DEFAULT
         val pkgs = pkgsStr.split(",")
         val vals = valsStr.split(",")
@@ -90,9 +85,8 @@ class GameModeUtils @Inject constructor(private val context: Context) {
     }
 
     fun setAngleDriverChoice(packageName: String, choice: String) {
-        val resolver = context.contentResolver
-        val pkgsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_PACKAGES) ?: ""
-        val valsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_VALUES) ?: ""
+        val pkgsStr = GameSpacePrefs.getGlobalString(context, DRIVER_SELECTION_PACKAGES) ?: ""
+        val valsStr = GameSpacePrefs.getGlobalString(context, DRIVER_SELECTION_VALUES) ?: ""
         val pkgs = if (pkgsStr.isEmpty()) mutableListOf()
             else pkgsStr.split(",").toMutableList()
         val vals = if (valsStr.isEmpty()) mutableListOf()
@@ -113,12 +107,8 @@ class GameModeUtils @Inject constructor(private val context: Context) {
             }
         }
 
-        Settings.Global.putString(
-            resolver, DRIVER_SELECTION_PACKAGES, pkgs.joinToString(",")
-        )
-        Settings.Global.putString(
-            resolver, DRIVER_SELECTION_VALUES, vals.joinToString(",")
-        )
+        GameSpacePrefs.putGlobalString(context, DRIVER_SELECTION_PACKAGES, pkgs.joinToString(","))
+        GameSpacePrefs.putGlobalString(context, DRIVER_SELECTION_VALUES, vals.joinToString(","))
     }
 
     fun isVulkanSupported(): Boolean =

@@ -4,13 +4,8 @@ package com.ireddragonicy.gamespace.hub
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.UserHandle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -70,6 +65,10 @@ class GameHubActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Ensure foreground game monitor is active whenever user opens GameSpace Hub
+        runCatching {
+            startForegroundService(Intent(this, com.ireddragonicy.gamespace.gamebar.GameSpaceService::class.java))
+        }
         setContent {
             MaterialExpressiveTheme(
                 colorScheme = dynamicDarkColorScheme(this),
@@ -92,8 +91,6 @@ private fun GameHubScreen() {
     val appSettings = remember { entryPoint.appSettings() }
     val perfTuner = remember { entryPoint.perfTuner() }
 
-    // FIX: list diganti secara atomik (bukan clear()+add) supaya LazyColumn
-    // diff-nya mulus dan tidak ada flicker saat game di-remove.
     var games by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
     var carouselMode by remember { mutableStateOf(appSettings.hubCarouselMode) }
@@ -108,18 +105,14 @@ private fun GameHubScreen() {
         }
     }
 
-    // FIX (jaring pengaman): observe kunci Settings "gamespace_game_list".
-    // Remove dari mana pun — panel in-game, AppListPreferences, atau layar
-    // per-app — menulis kunci ini, jadi Hub selalu ikut ter-refresh walau
-    // kita tidak membuka flow-nya sendiri.
     DisposableEffect(Unit) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { refreshKey++ }
+        val listener: (String) -> Unit = { key ->
+            if (key == "gamespace_game_list") {
+                com.ireddragonicy.gamespace.root.GameSpacePrefs.postMain { refreshKey++ }
+            }
         }
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor("gamespace_game_list"), false, observer
-        )
-        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.addListener(listener)
+        onDispose { com.ireddragonicy.gamespace.root.GameSpacePrefs.removeListener(listener) }
     }
 
     val selectorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -776,7 +769,7 @@ private fun launchGame(context: android.content.Context, packageName: String) {
 private fun loadProfileOptions(context: android.content.Context): List<ProfileOption> {
     val gamingIndices = listOf(0, 2, 3, 4, 5, 6, 7, 16)
     val options = gamingIndices.map { ProfileOption(it, ThermalProfiles.PROFILE_NAMES[it]) }.toMutableList()
-    val json = Settings.System.getStringForUser(context.contentResolver, ThermalProfiles.KEY_CUSTOM_PROFILES, UserHandle.USER_CURRENT)
+    val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(context, ThermalProfiles.KEY_CUSTOM_PROFILES)
     if (!json.isNullOrEmpty()) {
         runCatching {
             val arr = JSONArray(json)

@@ -99,8 +99,8 @@ import kotlin.math.roundToInt
  *
  * All frequencies come from the kernel via PerfTuner. Nothing is hardcoded.
  */
-@AndroidEntryPoint(ComponentActivity::class)
-class CustomProfileEditorActivity : Hilt_CustomProfileEditorActivity() {
+@AndroidEntryPoint
+class CustomProfileEditorActivity : ComponentActivity() {
 
     private val viewModel: CustomProfileEditorViewModel by viewModels()
 

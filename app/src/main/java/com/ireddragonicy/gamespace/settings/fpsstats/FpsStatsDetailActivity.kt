@@ -33,8 +33,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 import javax.inject.Inject
 
-@AndroidEntryPoint(ComponentActivity::class)
-class FpsStatsDetailActivity : Hilt_FpsStatsDetailActivity() {
+@AndroidEntryPoint
+class FpsStatsDetailActivity : ComponentActivity() {
 
     @Inject lateinit var repository: FpsStatsRepository
 

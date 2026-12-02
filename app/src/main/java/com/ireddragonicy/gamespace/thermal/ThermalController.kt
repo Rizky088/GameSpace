@@ -22,13 +22,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemProperties
-import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import com.ireddragonicy.gamespace.device.DeviceProfiles
+import com.ireddragonicy.gamespace.root.FrameworkCompat
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
+import com.ireddragonicy.gamespace.root.RootShell
+import com.ireddragonicy.gamespace.thermal.custom.CustomThermalProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -37,27 +39,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * mithermald control plane — lives entirely inside GameSpace.
+ * Thermal & charging control plane inside GameSpace (Magisk/priv-app port).
  *
- * This replaces the former framework MiThermalService (system_server). The
- * process is persistent (`android:persistent="true"`, android.uid.system), so
- * this controller has the same lifetime guarantees system_server offered,
- * without polluting the framework.
- *
- * Split of responsibilities:
- *   GameSpace (here)      — policy: profile selection, per-app switching,
- *                           battery-saver integration, charging limits, HBM,
- *                           DC dimming; writes sysfs + persist.sys.mithermal.*
- *   mi_thermal_engine     — mechanism: 1 Hz SS CPU throttling + SIC charging
- *   (Rust vendor daemon)    PID, driven by the properties set here
- *   kernel thermal_core   — hardware safety net (emergency throttling)
- *
- * All work is confined to a dedicated handler thread; sysfs writes go through
- * the fd-cached [KernelNodeIO] (zero open/close on the hot path).
+ * Drives stock Xiaomi `mi_thermald` via `/sys/class/thermal/thermal_message/sconfig`,
+ * controls true bypass charging via `/sys/class/qcom-battery/charging_suspend_battery`
+ * (with fallback to xm_power/input_suspend), manages charging current limits, HBM,
+ * DC dimming, and runs an integrated 1 Hz custom thermal curve loop whenever a
+ * user-defined custom profile (`index >= 1000`) is active.
  */
 @Singleton
 class ThermalController @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val perfTuner: PerfTuner,
 ) {
     private val thread = HandlerThread("GameSpaceThermal").apply { start() }
     private val handler = Handler(thread.looper)
@@ -76,14 +69,33 @@ class ThermalController @Inject constructor(
     private var activeProfileIndex = -1
     private var appliedSconfig = -1
     private var originalSconfig = -1
-    private var appliedMaxUa = ThermalProfiles.MAX_WATT * ThermalProfiles.UA_PER_WATT
+    private var originalBattChargeCurr = 5_000_000
+    private var appliedMaxUa = -1
     private var gameBoostActive = false
     private var customSeq = 0L
+    private var screenOn = true
+
+    // ── Built-in 1 Hz custom thermal curve engine ───────────────────────────
+    private var activeCustomProfile: CustomThermalProfile? = null
+    private val activeCpuThrottleLevel = IntArray(4) { -1 }
+    private val lastWrittenCpuMax = LongArray(4) { -1L }
+    private var activeGpuThrottleLevel = -1
+    private var lastWrittenGpuMaxHz = -1L
+
+    private val customThermalTick = object : Runnable {
+        override fun run() {
+            val profile = activeCustomProfile ?: return
+            runCatching { tickCustomThermal(profile) }
+                .onFailure { Log.w(TAG, "Custom thermal tick error: ${it.message}") }
+            val delayMs = if (screenOn) 1_000L else 3_000L
+            handler.postDelayed(this, delayMs)
+        }
+    }
 
     // ── Battery saver integration ───────────────────────────────────────────
     private var batterySaverActive = false
     private var savedProfileBeforeBatterySaver = -1
-    private var savedPeakRefreshRate = 120f
+    private var savedPeakRefreshRate = 144f
 
     // ── HBM / DC dimming state ──────────────────────────────────────────────
     private var hbmActive = false
@@ -95,9 +107,13 @@ class ThermalController @Inject constructor(
     private val hbmTimeoutRunnable = Runnable {
         if (hbmActive) {
             Log.i(TAG, "HBM auto-timeout after $hbmTimeoutMinutes minutes")
-            Settings.System.putIntForUser(
-                resolver, ThermalProfiles.KEY_HBM_ENABLED, 0, UserHandle.USER_CURRENT
-            ) // observer applies the change
+            GameSpacePrefs.putInt(context, ThermalProfiles.KEY_HBM_ENABLED, 0)
+        }
+    }
+
+    private val prefListener: (String) -> Unit = { key ->
+        if (key in OBSERVED_PREF_KEYS) {
+            handler.post { onSettingChanged(key) }
         }
     }
 
@@ -111,13 +127,26 @@ class ThermalController @Inject constructor(
         handler.post { init() }
     }
 
+    /** Called by GameSpaceService whenever foreground app changes (works even without IProcessObserver). */
+    fun onForegroundPackage(packageName: String) {
+        if (packageName.isEmpty()) return
+        handler.post { handleForegroundPackage(packageName) }
+    }
+
+    /** Apply a custom profile directly (e.g., from CustomProfileEditor "Test now" / "Apply"). */
+    fun applyCustomProfileDirect(profile: CustomThermalProfile) {
+        handler.post { activateCustomProfile(profile, customIndex = -1) }
+    }
+
     private fun init() {
-        Log.i(TAG, "ThermalController starting (mithermald control plane)")
+        Log.i(TAG, "ThermalController starting (Magisk/sheng control plane)")
 
         originalSconfig = KernelNodeIO.readInt(ThermalNodes.SCONFIG) ?: 0
+        originalBattChargeCurr = KernelNodeIO.readInt(ThermalNodes.BATT_CONST_CHG_CURR)
+            ?.takeIf { it > 500_000 } ?: 5_000_000
 
         // Clear stale powersave_mode if Battery Saver is off after a crash/reboot
-        val lowPower = Settings.Global.getInt(resolver, Settings.Global.LOW_POWER_MODE, 0) == 1
+        val lowPower = GameSpacePrefs.getGlobalInt(context, Settings.Global.LOW_POWER_MODE, 0) == 1
         if (!lowPower && KernelNodeIO.read(ThermalNodes.POWERSAVE_MODE) == "1") {
             KernelNodeIO.write(ThermalNodes.POWERSAVE_MODE, "0")
             Log.w(TAG, "Cleared stale powersave_mode=1 (Battery Saver is OFF)")
@@ -130,17 +159,17 @@ class ThermalController @Inject constructor(
         registerScreenStateReceiver()
         registerChargerReceiver()
 
-        // Prime the Rust daemon
-        SystemProperties.set(ThermalProfiles.PROP_TEMP_LIMIT, tempLimit.toString())
-        SystemProperties.set(
+        // Prime thermal properties (compatible if mi_thermal_engine is present)
+        RootShell.setProp(ThermalProfiles.PROP_TEMP_LIMIT, tempLimit.toString())
+        RootShell.setProp(
             ThermalProfiles.PROP_MAX_FCC,
             (chargeMaxWatt * ThermalProfiles.UA_PER_WATT).toString()
         )
-        SystemProperties.set(
+        RootShell.setProp(
             ThermalProfiles.PROP_MIN_FCC,
             (chargeMinWatt * ThermalProfiles.UA_PER_WATT).toString()
         )
-        SystemProperties.set(ThermalProfiles.PROP_TEMP_OFFSET, tempOffset.toString())
+        RootShell.setProp(ThermalProfiles.PROP_TEMP_OFFSET, tempOffset.toString())
 
         applyAll()
     }
@@ -148,33 +177,25 @@ class ThermalController @Inject constructor(
     // ── Settings loading ────────────────────────────────────────────────────
 
     private fun loadSettings() {
-        thermalProfile = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_THERMAL_PROFILE, 0, UserHandle.USER_CURRENT
+        thermalProfile = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_THERMAL_PROFILE, 0)
+        tempLimit = GameSpacePrefs.getInt(
+            context, ThermalProfiles.KEY_TEMP_LIMIT, ThermalProfiles.DEFAULT_TEMP_LIMIT_DECI_C
         )
-        tempLimit = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_TEMP_LIMIT,
-            ThermalProfiles.DEFAULT_TEMP_LIMIT_DECI_C, UserHandle.USER_CURRENT
-        )
-        chargeMaxWatt = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_CHARGE_MAX_WATT,
-            ThermalProfiles.MAX_WATT, UserHandle.USER_CURRENT
+        chargeMaxWatt = GameSpacePrefs.getInt(
+            context, ThermalProfiles.KEY_CHARGE_MAX_WATT, ThermalProfiles.MAX_WATT
         ).coerceIn(ThermalProfiles.MIN_WATT, ThermalProfiles.MAX_WATT)
-        chargeMinWatt = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_CHARGE_MIN_WATT,
-            ThermalProfiles.MIN_WATT, UserHandle.USER_CURRENT
+        chargeMinWatt = GameSpacePrefs.getInt(
+            context, ThermalProfiles.KEY_CHARGE_MIN_WATT, ThermalProfiles.MIN_WATT
         ).coerceIn(ThermalProfiles.MIN_WATT, chargeMaxWatt)
         if (tempLimit !in 250..480) tempLimit = ThermalProfiles.DEFAULT_TEMP_LIMIT_DECI_C
         if (!ThermalProfiles.isValidIndex(thermalProfile)) thermalProfile = 0
-        tempOffset = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_TEMP_OFFSET, 0, UserHandle.USER_CURRENT
-        ).coerceIn(-150, 150) // ±15.0°C in deci-°C
+        tempOffset = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_TEMP_OFFSET, 0)
+            .coerceIn(-150, 150) // ±15.0°C in deci-°C
     }
 
     private fun loadAppProfiles() {
         appProfiles.clear()
-        val json = Settings.System.getStringForUser(
-            resolver, ThermalProfiles.KEY_APP_PROFILES, UserHandle.USER_CURRENT
-        ) ?: return
+        val json = GameSpacePrefs.getString(context, ThermalProfiles.KEY_APP_PROFILES) ?: return
         if (json.isEmpty()) return
         try {
             val obj = JSONObject(json)
@@ -191,39 +212,43 @@ class ThermalController @Inject constructor(
     // ── Foreground app detection ────────────────────────────────────────────
 
     private fun registerForegroundObserver() {
-        try {
-            ActivityManager.getService().registerProcessObserver(
-                object : IProcessObserver.Stub() {
-                    override fun onProcessStarted(
-                        pid: Int, processUid: Int, packageUid: Int,
-                        packageName: String?, processName: String?,
-                    ) = Unit
+        val registered = FrameworkCompat.registerProcessObserver(
+            object : IProcessObserver.Stub() {
+                override fun onProcessStarted(
+                    pid: Int, processUid: Int, packageUid: Int,
+                    packageName: String?, processName: String?,
+                ) = Unit
 
-                    override fun onForegroundActivitiesChanged(
-                        pid: Int, uid: Int, foregroundActivities: Boolean,
-                    ) {
-                        if (foregroundActivities) handler.post { onForegroundChanged(uid) }
-                    }
-
-                    override fun onForegroundServicesChanged(
-                        pid: Int, uid: Int, serviceTypes: Int,
-                    ) = Unit
-
-                    override fun onProcessDied(pid: Int, uid: Int) = Unit
+                override fun onForegroundActivitiesChanged(
+                    pid: Int, uid: Int, foregroundActivities: Boolean,
+                ) {
+                    if (foregroundActivities) handler.post { onForegroundChanged(uid) }
                 }
-            )
+
+                override fun onForegroundServicesChanged(
+                    pid: Int, uid: Int, serviceTypes: Int,
+                ) = Unit
+
+                override fun onProcessDied(pid: Int, uid: Int) = Unit
+            }
+        )
+        if (registered) {
             Log.i(TAG, "Foreground observer registered for per-app profiles")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to register process observer", e)
+        } else {
+            Log.i(TAG, "Using GameSpaceService foreground callbacks for per-app thermal profiles")
         }
     }
 
     @Suppress("DEPRECATION")
     private fun onForegroundChanged(uid: Int) {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val tasks = am.getRunningTasks(1)
-        val topPackage = tasks.firstOrNull()?.topActivity?.packageName ?: return
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val topPackage = runCatching {
+            am.getRunningTasks(1).firstOrNull()?.topActivity?.packageName
+        }.getOrNull() ?: return
+        handleForegroundPackage(topPackage)
+    }
 
+    private fun handleForegroundPackage(topPackage: String) {
         val profileIdx = appProfiles[topPackage]
 
         if (topPackage != foregroundPackage) {
@@ -268,6 +293,7 @@ class ThermalController @Inject constructor(
                 applySconfig(1)
             }
         } else {
+            stopCustomThermalLoop(restoreHardwareLimits = true)
             applySconfig(index)
         }
     }
@@ -282,7 +308,7 @@ class ThermalController @Inject constructor(
                 appliedSconfig = -1
                 activeProfileIndex = -1
                 applyGameBoost(false)
-                SystemProperties.set(ThermalProfiles.PROP_SS_PROFILE, "default")
+                RootShell.setProp(ThermalProfiles.PROP_SS_PROFILE, "default")
                 Log.i(TAG, "Auto → restored sconfig=$originalSconfig ss=default")
             }
             return
@@ -298,7 +324,7 @@ class ThermalController @Inject constructor(
             activeProfileIndex = profileIndex
 
             val ssName = ThermalProfiles.PROFILE_SS_NAMES[profileIndex]
-            SystemProperties.set(ThermalProfiles.PROP_SS_PROFILE, ssName)
+            RootShell.setProp(ThermalProfiles.PROP_SS_PROFILE, ssName)
 
             val boost = ThermalProfiles.isGamingSconfig(sconfig)
             applyGameBoost(boost)
@@ -314,60 +340,19 @@ class ThermalController @Inject constructor(
 
     /**
      * Apply a user-created custom profile by array index.
-     *
-     * IPC with the Rust daemon uses chunked properties (values are capped at
-     * 92 bytes). Chunks and count are written BEFORE the seq bump so the
-     * daemon can never observe a torn payload: it only re-reads after seq
-     * changes.
+     * Writes chunked properties (if mi_thermal_engine is present) AND runs the
+     * integrated 1 Hz custom thermal curve engine on devices running stock mi_thermald.
      */
     private fun applyCustomProfileByIndex(arrayIndex: Int): Boolean {
-        val json = Settings.System.getStringForUser(
-            resolver, ThermalProfiles.KEY_CUSTOM_PROFILES, UserHandle.USER_CURRENT
-        ) ?: return false
+        val json = GameSpacePrefs.getString(context, ThermalProfiles.KEY_CUSTOM_PROFILES) ?: return false
         if (json.isEmpty()) return false
 
         return try {
             val profiles = JSONArray(json)
             if (arrayIndex < 0 || arrayIndex >= profiles.length()) return false
-            val profile = profiles.getJSONObject(arrayIndex)
-            val clusters = profile.getJSONArray("clusters").toString()
-
-            val chunks = clusters.chunked(ThermalProfiles.PROP_CHUNK_SIZE)
-            if (chunks.size > ThermalProfiles.PROP_CHUNK_MAX) {
-                Log.e(TAG, "Custom profile too large: ${clusters.length} bytes")
-                return false
-            }
-            chunks.forEachIndexed { i, chunk ->
-                SystemProperties.set("${ThermalProfiles.PROP_CUSTOM_CHUNK_PREFIX}$i", chunk)
-            }
-            // Extended knobs (Features A/C/D) — write BEFORE the seq bump so the
-            // daemon never re-reads a half-updated set (same torn-read guard as
-            // the cluster chunks).
-            SystemProperties.set(ThermalProfiles.PROP_CUSTOM_GPU, serializeGpu(profile))
-            SystemProperties.set(ThermalProfiles.PROP_CUSTOM_MON, serializeMonitor(profile))
-            SystemProperties.set(ThermalProfiles.PROP_CUSTOM_SIC, serializeSic(profile))
-            SystemProperties.set(ThermalProfiles.PROP_CUSTOM_COUNT, chunks.size.toString())
-            SystemProperties.set(ThermalProfiles.PROP_CUSTOM_SEQ, (++customSeq).toString())
-            SystemProperties.set(ThermalProfiles.PROP_SS_PROFILE, "custom")
-
-            // Custom profiles use the Performance vendor-thermal scene (sconfig=6),
-            // NOT the default scene (0). sconfig=0 keeps the vendor thermal HAL's
-            // own aggressive CPU throttling active, which double-throttled on top
-            // of the Rust SS daemon — so a "no limit" custom still got throttled.
-            // The relaxed scene lets the Rust daemon be the sole authority over
-            // scaling_max_freq per the user's custom levels. Frame/sched boost is
-            // enabled like the other gaming profiles.
-            val customSconfig = ThermalProfiles.PROFILE_SCONFIG[ThermalProfiles.PROFILE_PERFORMANCE]
-            KernelNodeIO.write(ThermalNodes.SCONFIG, customSconfig)
-            KernelNodeIO.write(ThermalNodes.POWERSAVE_MODE, "0")
-            appliedSconfig = customSconfig
-            activeProfileIndex = ThermalProfiles.CUSTOM_PROFILE_BASE + arrayIndex
-            applyGameBoost(true)
-
-            Log.i(
-                TAG, "Custom profile '${profile.optString("name")}'" +
-                    " (${clusters.length} bytes → ${chunks.size} prop chunks)"
-            )
+            val profileObj = profiles.getJSONObject(arrayIndex)
+            val parsed = CustomThermalProfile.fromJson(profileObj)
+            activateCustomProfile(parsed, arrayIndex)
             true
         } catch (e: JSONException) {
             Log.e(TAG, "Failed to apply custom profile #$arrayIndex", e)
@@ -375,11 +360,155 @@ class ThermalController @Inject constructor(
         }
     }
 
-    /**
-     * Serialize a custom profile's GPU throttle curve (Feature A) to the daemon
-     * CSV "trigMc,clrMc,freqMHz;…". Freq is stored MHz to fit the 88-byte prop
-     * cap (the daemon multiplies back to Hz). Empty string = no GPU throttle.
-     */
+    private fun activateCustomProfile(profile: CustomThermalProfile, customIndex: Int) {
+        val profileObj = profile.toJson()
+        val clusters = profileObj.getJSONArray("clusters").toString()
+        val chunks = clusters.chunked(ThermalProfiles.PROP_CHUNK_SIZE)
+        if (chunks.size <= ThermalProfiles.PROP_CHUNK_MAX) {
+            chunks.forEachIndexed { i, chunk ->
+                RootShell.setProp("${ThermalProfiles.PROP_CUSTOM_CHUNK_PREFIX}$i", chunk)
+            }
+            RootShell.setProp(ThermalProfiles.PROP_CUSTOM_GPU, serializeGpu(profileObj))
+            RootShell.setProp(ThermalProfiles.PROP_CUSTOM_MON, serializeMonitor(profileObj))
+            RootShell.setProp(ThermalProfiles.PROP_CUSTOM_SIC, serializeSic(profileObj))
+            RootShell.setProp(ThermalProfiles.PROP_CUSTOM_COUNT, chunks.size.toString())
+            RootShell.setProp(ThermalProfiles.PROP_CUSTOM_SEQ, (++customSeq).toString())
+            RootShell.setProp(ThermalProfiles.PROP_SS_PROFILE, "custom")
+        }
+
+        val customSconfig = ThermalProfiles.PROFILE_SCONFIG[ThermalProfiles.PROFILE_PERFORMANCE]
+        KernelNodeIO.write(ThermalNodes.SCONFIG, customSconfig)
+        KernelNodeIO.write(ThermalNodes.POWERSAVE_MODE, "0")
+        appliedSconfig = customSconfig
+        if (customIndex >= 0) {
+            activeProfileIndex = ThermalProfiles.CUSTOM_PROFILE_BASE + customIndex
+        }
+        applyGameBoost(true)
+
+        // Start built-in 1 Hz curve loop
+        stopCustomThermalLoop(restoreHardwareLimits = false)
+        activeCustomProfile = profile
+        activeCpuThrottleLevel.fill(-1)
+        lastWrittenCpuMax.fill(-1L)
+        activeGpuThrottleLevel = -1
+        lastWrittenGpuMaxHz = -1L
+
+        if (profile.sic.maxFccUa > 0L) {
+            applyChargeLimitUa(profile.sic.maxFccUa.toInt())
+        }
+
+        handler.post(customThermalTick)
+        Log.i(TAG, "Custom profile '${profile.name}' active (built-in 1 Hz curve engine)")
+    }
+
+    private fun stopCustomThermalLoop(restoreHardwareLimits: Boolean) {
+        val wasActive = activeCustomProfile != null
+        activeCustomProfile = null
+        handler.removeCallbacks(customThermalTick)
+        if (wasActive && restoreHardwareLimits) {
+            perfTuner.cpuClusters.forEach { cluster ->
+                KernelNodeIO.write(ThermalNodes.cpuScalingMax(cluster.policyDir), cluster.hwMaxKhz)
+            }
+            val gpu = perfTuner.gpuInfo
+            if (gpu.hwMaxHz > 0L) {
+                KernelNodeIO.write(ThermalNodes.GPU_DEVFREQ_MAX, gpu.hwMaxHz)
+                KernelNodeIO.write(ThermalNodes.GPU_MAX_CLOCK_MHZ, gpu.hwMaxHz / 1_000_000L)
+            }
+            activeCpuThrottleLevel.fill(-1)
+            lastWrittenCpuMax.fill(-1L)
+            activeGpuThrottleLevel = -1
+            lastWrittenGpuMaxHz = -1L
+        }
+    }
+
+    private fun tickCustomThermal(profile: CustomThermalProfile) {
+        val dev = DeviceProfiles.get(context)
+        val offsetMc = tempOffset * 100L // positive offset = more headroom before throttling
+
+        val cpuTempMc = readMaxTempMc(dev.cpuTempPaths) ?: return
+        val effectiveCpuMc = cpuTempMc - offsetMc
+
+        perfTuner.cpuClusters.forEach { cluster ->
+            val idx = cluster.index
+            val levels = profile.clusters.getOrNull(idx)?.sortedBy { it.trigMc } ?: return@forEach
+            if (levels.isEmpty()) return@forEach
+
+            var curLevel = activeCpuThrottleLevel.getOrElse(idx) { -1 }
+            // Step up if temperature exceeds higher trigger(s)
+            while (curLevel + 1 < levels.size && effectiveCpuMc >= levels[curLevel + 1].trigMc) {
+                curLevel++
+            }
+            // Step down if temperature cooled below current clear threshold
+            while (curLevel >= 0 && effectiveCpuMc <= levels[curLevel].clrMc) {
+                curLevel--
+            }
+            if (idx in activeCpuThrottleLevel.indices) {
+                activeCpuThrottleLevel[idx] = curLevel
+            }
+
+            val targetKhz = if (curLevel >= 0) {
+                levels[curLevel].freq.coerceIn(cluster.hwMinKhz, cluster.hwMaxKhz)
+            } else {
+                cluster.hwMaxKhz
+            }
+            if (idx in lastWrittenCpuMax.indices && lastWrittenCpuMax[idx] != targetKhz) {
+                KernelNodeIO.write(ThermalNodes.cpuScalingMax(cluster.policyDir), targetKhz)
+                lastWrittenCpuMax[idx] = targetKhz
+            }
+        }
+
+        // GPU curve
+        val gpuLevels = profile.gpuLevels.sortedBy { it.trigMc }
+        val gpu = perfTuner.gpuInfo
+        if (gpuLevels.isNotEmpty() && gpu.hwMaxHz > 0L) {
+            val gpuTempMc = readMaxTempMc(dev.gpuTempPaths) ?: cpuTempMc
+            val effectiveGpuMc = gpuTempMc - offsetMc
+            var curGpu = activeGpuThrottleLevel
+            while (curGpu + 1 < gpuLevels.size && effectiveGpuMc >= gpuLevels[curGpu + 1].trigMc) {
+                curGpu++
+            }
+            while (curGpu >= 0 && effectiveGpuMc <= gpuLevels[curGpu].clrMc) {
+                curGpu--
+            }
+            activeGpuThrottleLevel = curGpu
+            val targetHz = if (curGpu >= 0) {
+                (gpuLevels[curGpu].freq * 1_000_000L).coerceIn(gpu.hwMinHz, gpu.hwMaxHz)
+            } else {
+                gpu.hwMaxHz
+            }
+            if (lastWrittenGpuMaxHz != targetHz) {
+                KernelNodeIO.write(ThermalNodes.GPU_DEVFREQ_MAX, targetHz)
+                KernelNodeIO.write(ThermalNodes.GPU_MAX_CLOCK_MHZ, targetHz / 1_000_000L)
+                lastWrittenGpuMaxHz = targetHz
+            }
+        }
+
+        // Monitor backlight cap
+        val mon = profile.monitor
+        if (mon.backlightMc > 0L && mon.backlightCap in 1..255 && effectiveCpuMc >= mon.backlightMc) {
+            val curBl = GameSpacePrefs.getSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, 128)
+            if (curBl > mon.backlightCap) {
+                GameSpacePrefs.putSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, mon.backlightCap)
+            }
+        }
+    }
+
+    private fun readMaxTempMc(paths: List<String>): Long? {
+        var maxMc: Long? = null
+        // Sample up to 6 zones per tick to keep 1 Hz CPU cost minimal
+        for (path in paths.take(6)) {
+            val raw = KernelNodeIO.readLong(path) ?: continue
+            val mc = when {
+                raw in 100..999 -> raw * 100L // deci-C -> mC
+                raw in 1..99 -> raw * 1000L   // C -> mC
+                raw in 1000..150_000 -> raw   // already mC
+                else -> continue
+            }
+            if (maxMc == null || mc > maxMc) maxMc = mc
+        }
+        return maxMc
+    }
+
     private fun serializeGpu(profile: JSONObject): String {
         val gpu = profile.optJSONArray("gpu") ?: return ""
         val sb = StringBuilder()
@@ -387,7 +516,7 @@ class ThermalController @Inject constructor(
         for (i in 0 until n) {
             val lv = gpu.optJSONObject(i) ?: continue
             val trig = lv.optInt("trig")
-            val freqMhz = lv.optInt("freq") // stored in MHz by the editor
+            val freqMhz = lv.optInt("freq")
             if (trig <= 0 || freqMhz <= 0) continue
             if (sb.isNotEmpty()) sb.append(';')
             sb.append(trig).append(',').append(lv.optInt("clr")).append(',').append(freqMhz)
@@ -395,94 +524,113 @@ class ThermalController @Inject constructor(
         return sb.toString()
     }
 
-    /** Serialize monitor thresholds (Feature C): "boost,hotplug,bl,blcap" (mC; 0 = unset). */
     private fun serializeMonitor(profile: JSONObject): String {
         val m = profile.optJSONObject("monitor") ?: return ""
         return "${m.optInt("boost")},${m.optInt("hotplug")},${m.optInt("bl")},${m.optInt("blcap")}"
     }
 
-    /** Serialize SIC overrides (Feature D): "targetMc,maxFccUa" (0 = use global). */
     private fun serializeSic(profile: JSONObject): String {
         val s = profile.optJSONObject("sic") ?: return ""
         return "${s.optInt("target")},${s.optInt("maxfcc")}"
     }
 
     /**
-     * migt/metis/WALT game boost. Kernel-side effects:
-     *  frame_boost_enable=1 — CPU freq boosted from frame load tracking
-     *  flt_target_fps=120   — frame-load-tracker target
-     *  flt_preboost=1       — boost before frame deadline
-     *  glk_disable=0        — GPU game-load tracking on
-     *  mi_fboost_enable=1   — metis frame boost
-     *  sched_boost=1        — WALT scheduler boost
+     * Game boost: writes WALT sched_boost + thermal_message/boost on all Qualcomm
+     * kernels, and conditionally writes migt/metis nodes only when those modules exist.
      */
     private fun applyGameBoost(enable: Boolean) {
         if (enable == gameBoostActive) return
         gameBoostActive = enable
 
-        KernelNodeIO.write(ThermalNodes.MIGT_FRAME_BOOST, enable)
-        KernelNodeIO.write(ThermalNodes.MIGT_FLT_TARGET_FPS, if (enable) 120 else 0)
-        KernelNodeIO.write(ThermalNodes.MIGT_FLT_PREBOOST, enable)
-        KernelNodeIO.write(ThermalNodes.MIGT_GLK_DISABLE, !enable)
-        KernelNodeIO.write(ThermalNodes.METIS_FBOOST, enable)
+        if (KernelNodeIO.exists(ThermalNodes.MIGT_FRAME_BOOST)) {
+            KernelNodeIO.write(ThermalNodes.MIGT_FRAME_BOOST, enable)
+            KernelNodeIO.write(ThermalNodes.MIGT_FLT_TARGET_FPS, if (enable) 120 else 0)
+            KernelNodeIO.write(ThermalNodes.MIGT_FLT_PREBOOST, enable)
+            KernelNodeIO.write(ThermalNodes.MIGT_GLK_DISABLE, !enable)
+        }
+        if (KernelNodeIO.exists(ThermalNodes.METIS_FBOOST)) {
+            KernelNodeIO.write(ThermalNodes.METIS_FBOOST, enable)
+        }
         KernelNodeIO.write(ThermalNodes.SCHED_BOOST, enable)
         KernelNodeIO.write(ThermalNodes.THERMAL_BOOST, enable)
         Log.i(TAG, "Game boost ${if (enable) "ENABLED" else "DISABLED"}")
     }
 
     private fun applyTempLimit() {
-        SystemProperties.set(ThermalProfiles.PROP_TEMP_LIMIT, tempLimit.toString())
+        RootShell.setProp(ThermalProfiles.PROP_TEMP_LIMIT, tempLimit.toString())
     }
 
     private fun applyTempOffset() {
-        SystemProperties.set(ThermalProfiles.PROP_TEMP_OFFSET, tempOffset.toString())
+        RootShell.setProp(ThermalProfiles.PROP_TEMP_OFFSET, tempOffset.toString())
     }
 
     private fun applyChargeSpeed() {
         val maxUa = chargeMaxWatt * ThermalProfiles.UA_PER_WATT
         val minUa = chargeMinWatt * ThermalProfiles.UA_PER_WATT
-        SystemProperties.set(ThermalProfiles.PROP_MAX_FCC, maxUa.toString())
-        SystemProperties.set(ThermalProfiles.PROP_MIN_FCC, minUa.toString())
+        RootShell.setProp(ThermalProfiles.PROP_MAX_FCC, maxUa.toString())
+        RootShell.setProp(ThermalProfiles.PROP_MIN_FCC, minUa.toString())
         if (maxUa != appliedMaxUa) {
-            KernelNodeIO.write(ThermalNodes.WIRED_CHG_CURR, maxUa)
-            KernelNodeIO.write(ThermalNodes.WIRED_CHG_CURR2, maxUa)
+            applyChargeLimitUa(maxUa)
             appliedMaxUa = maxUa
             Log.d(TAG, "Charge range: $chargeMinWatt-$chargeMaxWatt W")
         }
     }
 
+    private fun applyChargeLimitUa(maxUa: Int) {
+        if (KernelNodeIO.exists(ThermalNodes.WIRED_CHG_CURR)) {
+            KernelNodeIO.write(ThermalNodes.WIRED_CHG_CURR, maxUa)
+            KernelNodeIO.write(ThermalNodes.WIRED_CHG_CURR2, maxUa)
+            return
+        }
+        // Xiaomi Pad 6S Pro (sheng) qcom-battery + power_supply path
+        val unrestricted = chargeMaxWatt >= ThermalProfiles.MAX_WATT
+        if (KernelNodeIO.exists(ThermalNodes.QCOM_RESTRICT_CHG)) {
+            if (unrestricted) {
+                KernelNodeIO.write(ThermalNodes.QCOM_RESTRICT_CHG, 0)
+            } else {
+                val clamped = maxUa.coerceIn(500_000, originalBattChargeCurr.coerceAtLeast(1_000_000))
+                KernelNodeIO.write(ThermalNodes.QCOM_RESTRICT_CUR, clamped)
+                KernelNodeIO.write(ThermalNodes.QCOM_RESTRICT_CHG, 1)
+            }
+        }
+        if (KernelNodeIO.exists(ThermalNodes.BATT_CONST_CHG_CURR)) {
+            val target = if (unrestricted) {
+                originalBattChargeCurr
+            } else {
+                maxUa.coerceIn(500_000, originalBattChargeCurr.coerceAtLeast(1_000_000))
+            }
+            KernelNodeIO.write(ThermalNodes.BATT_CONST_CHG_CURR, target)
+        }
+    }
+
     private fun applyBypassCharging() {
-        val bypass = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT
-        ) == 1
-        KernelNodeIO.write(ThermalNodes.SMART_NIGHT, bypass)
+        val bypass = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_BYPASS_CHARGING, 0) == 1
+        val node = ThermalNodes.resolveBypassNode()
+        if (node != null) {
+            val ok = KernelNodeIO.write(node, bypass)
+            Log.i(TAG, "Bypass charging ${if (bypass) "ON" else "OFF"} via $node (ok=$ok)")
+        } else {
+            Log.w(TAG, "No bypass charging sysfs node found on this device")
+        }
     }
 
     // ── HBM (High Brightness Mode) ──────────────────────────────────────────
 
     private fun applyHbm() {
-        val enable = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_HBM_ENABLED, 0, UserHandle.USER_CURRENT
-        ) == 1
-        hbmTimeoutMinutes = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_HBM_TIMEOUT, 5, UserHandle.USER_CURRENT
-        )
+        val enable = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_HBM_ENABLED, 0) == 1
+        hbmTimeoutMinutes = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_HBM_TIMEOUT, 5)
 
         if (enable && !hbmActive) {
-            savedBrightness = Settings.System.getIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS, 128, UserHandle.USER_CURRENT
+            savedBrightness = GameSpacePrefs.getSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, 128)
+            savedAutoBrightness = GameSpacePrefs.getSystemInt(
+                context, Settings.System.SCREEN_BRIGHTNESS_MODE, 0
             )
-            savedAutoBrightness = Settings.System.getIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0, UserHandle.USER_CURRENT
-            )
-            Settings.System.putIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL, UserHandle.USER_CURRENT
+            GameSpacePrefs.putSystemInt(
+                context, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
             )
             KernelNodeIO.write(ThermalNodes.DISP_PARAM, ThermalNodes.DISP_PARAM_HBM_ON)
-            Settings.System.putIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS, 255, UserHandle.USER_CURRENT
-            )
+            GameSpacePrefs.putSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, 255)
             hbmActive = true
 
             handler.removeCallbacks(hbmTimeoutRunnable)
@@ -492,13 +640,9 @@ class ThermalController @Inject constructor(
             Log.i(TAG, "HBM ON (saved brightness=$savedBrightness, timeout=${hbmTimeoutMinutes}min)")
         } else if (!enable && hbmActive) {
             KernelNodeIO.write(ThermalNodes.DISP_PARAM, ThermalNodes.DISP_PARAM_HBM_OFF)
-            Settings.System.putIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS, savedBrightness,
-                UserHandle.USER_CURRENT
-            )
-            Settings.System.putIntForUser(
-                resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, savedAutoBrightness,
-                UserHandle.USER_CURRENT
+            GameSpacePrefs.putSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, savedBrightness)
+            GameSpacePrefs.putSystemInt(
+                context, Settings.System.SCREEN_BRIGHTNESS_MODE, savedAutoBrightness
             )
             hbmActive = false
             handler.removeCallbacks(hbmTimeoutRunnable)
@@ -507,9 +651,7 @@ class ThermalController @Inject constructor(
     }
 
     private fun applyDcDimming() {
-        val enable = Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_DC_DIMMING, 0, UserHandle.USER_CURRENT
-        ) == 1
+        val enable = GameSpacePrefs.getInt(context, ThermalProfiles.KEY_DC_DIMMING, 0) == 1
         if (enable != dcDimmingActive) {
             KernelNodeIO.write(
                 ThermalNodes.DISP_PARAM,
@@ -522,28 +664,27 @@ class ThermalController @Inject constructor(
     // ── Battery Saver integration ───────────────────────────────────────────
 
     private fun onBatterySaverChanged() {
-        val lowPower = Settings.Global.getInt(resolver, Settings.Global.LOW_POWER_MODE, 0) == 1
+        val lowPower = GameSpacePrefs.getGlobalInt(context, Settings.Global.LOW_POWER_MODE, 0) == 1
 
         if (lowPower && !batterySaverActive) {
             batterySaverActive = true
             savedProfileBeforeBatterySaver =
                 if (activeProfileIndex >= 0) activeProfileIndex else thermalProfile
 
+            stopCustomThermalLoop(restoreHardwareLimits = true)
             KernelNodeIO.write(ThermalNodes.SCONFIG, 0)
             KernelNodeIO.write(ThermalNodes.POWERSAVE_MODE, "1")
             appliedSconfig = 0
             activeProfileIndex = ThermalProfiles.PROFILE_BATTERY_SAVER
             applyGameBoost(false)
-            SystemProperties.set(ThermalProfiles.PROP_SS_PROFILE, "battery_saver")
+            RootShell.setProp(ThermalProfiles.PROP_SS_PROFILE, "battery_saver")
             Log.i(TAG, "Battery Saver ON (saved profile=$savedProfileBeforeBatterySaver)")
 
             runCatching {
-                savedPeakRefreshRate = Settings.System.getFloatForUser(
-                    resolver, "peak_refresh_rate", 120f, UserHandle.USER_CURRENT
+                savedPeakRefreshRate = GameSpacePrefs.getSystemFloat(
+                    context, "peak_refresh_rate", 144f
                 )
-                Settings.System.putFloatForUser(
-                    resolver, "peak_refresh_rate", 60f, UserHandle.USER_CURRENT
-                )
+                GameSpacePrefs.putSystemFloat(context, "peak_refresh_rate", 60f)
             }.onFailure { Log.w(TAG, "Failed to force 60Hz", it) }
         } else if (!lowPower && batterySaverActive) {
             batterySaverActive = false
@@ -551,11 +692,10 @@ class ThermalController @Inject constructor(
 
             when {
                 savedProfileBeforeBatterySaver == ThermalProfiles.PROFILE_BATTERY_SAVER -> {
-                    applySconfig(1) // was already Battery Saver — settle on Default
+                    applySconfig(1)
                 }
                 savedProfileBeforeBatterySaver >= 0 &&
                     ThermalProfiles.isValidIndex(savedProfileBeforeBatterySaver) -> {
-                    // Force re-apply (appliedSconfig may equal the target)
                     activeProfileIndex = -1
                     applyProfileIndex(savedProfileBeforeBatterySaver)
                 }
@@ -563,40 +703,36 @@ class ThermalController @Inject constructor(
                     KernelNodeIO.write(ThermalNodes.SCONFIG, originalSconfig)
                     appliedSconfig = -1
                     activeProfileIndex = -1
-                    SystemProperties.set(ThermalProfiles.PROP_SS_PROFILE, "default")
+                    RootShell.setProp(ThermalProfiles.PROP_SS_PROFILE, "default")
                 }
             }
             Log.i(TAG, "Battery Saver OFF → restored profile $savedProfileBeforeBatterySaver")
 
             runCatching {
-                Settings.System.putFloatForUser(
-                    resolver, "peak_refresh_rate", savedPeakRefreshRate, UserHandle.USER_CURRENT
-                )
+                GameSpacePrefs.putSystemFloat(context, "peak_refresh_rate", savedPeakRefreshRate)
             }.onFailure { Log.w(TAG, "Failed to restore refresh rate", it) }
         }
     }
 
-    /**
-     * Report screen state to the thermal .ko (thermal_message/screen_state).
-     * The Rust daemon reads it every cycle and drops to a slow 3 s loop with
-     * reduced work while the display is off — lower idle drain than the
-     * vendor mi_thermald/joyose stack, which keeps polling at full rate.
-     */
     private fun registerScreenStateReceiver() {
-        val filter = android.content.IntentFilter().apply {
-            addAction(android.content.Intent.ACTION_SCREEN_ON)
-            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         context.registerReceiver(
-            object : android.content.BroadcastReceiver() {
-                override fun onReceive(ctx: Context, intent: android.content.Intent) {
-                    val on = intent.action == android.content.Intent.ACTION_SCREEN_ON
-                    handler.post { KernelNodeIO.write(ThermalNodes.SCREEN_STATE, on) }
+            object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) {
+                    val on = intent.action == Intent.ACTION_SCREEN_ON
+                    handler.post {
+                        screenOn = on
+                        KernelNodeIO.write(ThermalNodes.SCREEN_STATE, on)
+                    }
                 }
             },
             filter,
             null,
             handler,
+            Context.RECEIVER_NOT_EXPORTED,
         )
         KernelNodeIO.write(ThermalNodes.SCREEN_STATE, true)
     }
@@ -606,29 +742,76 @@ class ThermalController @Inject constructor(
         context.registerReceiver(
             object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
-                    // Force re-apply after PD negotiation settles
+                    // Force re-apply after PD negotiation settles (re-enforces bypass charging too)
                     handler.postDelayed({
-                        Log.i(TAG, "Charger connected: invalidating maxUa cache")
-                        appliedMaxUa = -1 // Invalidate cache
+                        Log.i(TAG, "Charger connected: re-applying charge limit & bypass state")
+                        appliedMaxUa = -1
                         applyChargeSpeed()
+                        applyBypassCharging()
                     }, 2000)
                 }
             },
             filter,
             null,
-            handler
+            handler,
+            Context.RECEIVER_NOT_EXPORTED,
         )
     }
 
     // ── Observers ───────────────────────────────────────────────────────────
 
     private fun registerObservers() {
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                onSettingChanged(uri?.toString().orEmpty())
+        GameSpacePrefs.addListener(prefListener)
+
+        runCatching {
+            resolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.LOW_POWER_MODE),
+                false,
+                object : ContentObserver(handler) {
+                    override fun onChange(selfChange: Boolean) = onBatterySaverChanged()
+                },
+            )
+        }
+    }
+
+    private fun onSettingChanged(key: String) {
+        loadSettings()
+
+        when (key) {
+            ThermalProfiles.KEY_APP_PROFILES -> {
+                loadAppProfiles()
+                val fgProfile = appProfiles[foregroundPackage]
+                if (fgProfile != null) {
+                    if (!batterySaverActive) applyProfileIndex(fgProfile)
+                    return
+                }
+            }
+            ThermalProfiles.KEY_CUSTOM_PROFILES -> {
+                if (thermalProfile >= ThermalProfiles.CUSTOM_PROFILE_BASE &&
+                    !batterySaverActive
+                ) {
+                    applyGlobalProfile()
+                    return
+                }
+            }
+            ThermalProfiles.KEY_BYPASS_CHARGING -> {
+                applyBypassCharging(); return
+            }
+            ThermalProfiles.KEY_HBM_ENABLED,
+            ThermalProfiles.KEY_HBM_TIMEOUT -> {
+                applyHbm(); return
+            }
+            ThermalProfiles.KEY_DC_DIMMING -> {
+                applyDcDimming(); return
             }
         }
-        arrayOf(
+        applyAll()
+    }
+
+    companion object {
+        private const val TAG = "GameSpaceThermal"
+
+        private val OBSERVED_PREF_KEYS = setOf(
             ThermalProfiles.KEY_THERMAL_PROFILE,
             ThermalProfiles.KEY_TEMP_LIMIT,
             ThermalProfiles.KEY_TEMP_OFFSET,
@@ -640,57 +823,6 @@ class ThermalController @Inject constructor(
             ThermalProfiles.KEY_HBM_ENABLED,
             ThermalProfiles.KEY_HBM_TIMEOUT,
             ThermalProfiles.KEY_DC_DIMMING,
-        ).forEach {
-            resolver.registerContentObserver(
-                Settings.System.getUriFor(it), false, observer, UserHandle.USER_ALL
-            )
-        }
-
-        resolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.LOW_POWER_MODE), false,
-            object : ContentObserver(handler) {
-                override fun onChange(selfChange: Boolean) = onBatterySaverChanged()
-            },
-            UserHandle.USER_ALL
         )
-    }
-
-    private fun onSettingChanged(uri: String) {
-        loadSettings()
-
-        when {
-            uri.contains(ThermalProfiles.KEY_APP_PROFILES) -> {
-                loadAppProfiles()
-                // Re-apply for the current foreground app before falling back
-                val fgProfile = appProfiles[foregroundPackage]
-                if (fgProfile != null) {
-                    if (!batterySaverActive) applyProfileIndex(fgProfile)
-                    return
-                }
-            }
-            uri.contains(ThermalProfiles.KEY_CUSTOM_PROFILES) -> {
-                if (thermalProfile >= ThermalProfiles.CUSTOM_PROFILE_BASE &&
-                    !batterySaverActive
-                ) {
-                    applyGlobalProfile()
-                    return
-                }
-            }
-            uri.contains(ThermalProfiles.KEY_BYPASS_CHARGING) -> {
-                applyBypassCharging(); return
-            }
-            uri.contains(ThermalProfiles.KEY_HBM_ENABLED) ||
-                uri.contains(ThermalProfiles.KEY_HBM_TIMEOUT) -> {
-                applyHbm(); return
-            }
-            uri.contains(ThermalProfiles.KEY_DC_DIMMING) -> {
-                applyDcDimming(); return
-            }
-        }
-        applyAll()
-    }
-
-    companion object {
-        private const val TAG = "GameSpaceThermal"
     }
 }

@@ -32,7 +32,8 @@ class KeyInputMonitor(
 
     fun start() {
         if (monitor != null) return
-        val mon = inputManager.monitorGestureInput(MONITOR_NAME, Display.DEFAULT_DISPLAY)
+        val mon = com.ireddragonicy.gamespace.root.FrameworkCompat
+            .monitorGestureInput(inputManager, MONITOR_NAME, Display.DEFAULT_DISPLAY) ?: return
         monitor = mon
 
         receiver = object : InputEventReceiver(mon.inputChannel, Looper.getMainLooper()) {

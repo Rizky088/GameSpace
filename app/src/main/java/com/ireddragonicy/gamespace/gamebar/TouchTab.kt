@@ -73,21 +73,21 @@ fun TouchTab(tileRepository: TileRepository, accent: Color) {
         if (!halAvailable) return@Column
         TunerSectionLabel(stringResource(R.string.tuner_touch_section_general), accent)
 
-        var htsr by remember { mutableStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_HTSR_ENABLED, 1) == 1) }
+        var htsr by remember { mutableStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_HTSR_ENABLED, 1) == 1) }
         TunerToggleRow(stringResource(R.string.tuner_touch_htsr), htsr, { e -> htsr = e; manager?.toggleHTSR(e) }, accent)
 
-        var superTouch by remember { mutableStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_SUPER_TOUCH_ENABLED, 1) == 1) }
-        var superTouchLevel by remember { mutableIntStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_SUPER_TOUCH_LEVEL, 100)) }
+        var superTouch by remember { mutableStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_SUPER_TOUCH_ENABLED, 1) == 1) }
+        var superTouchLevel by remember { mutableIntStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_SUPER_TOUCH_LEVEL, 100)) }
         TunerToggleRow(stringResource(R.string.tuner_touch_super_touch), superTouch, { e -> superTouch = e; manager?.toggleSuperTouch(e) }, accent)
         TunerIntSlider(stringResource(R.string.tuner_touch_super_touch_level), superTouchLevel, 0..100, { superTouchLevel = it }, { manager?.setSuperTouchLevel(it) }, accent, valueText = { "$it%" })
 
-        var firstFrameBoost by remember { mutableStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_FIRST_FRAME_BOOST, 1) == 1) }
+        var firstFrameBoost by remember { mutableStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_FIRST_FRAME_BOOST, 1) == 1) }
         TunerToggleRow(stringResource(R.string.tuner_touch_first_frame_boost), firstFrameBoost, { e -> firstFrameBoost = e; manager?.toggleFirstFrameBoost(e) }, accent)
 
-        var gameVibration by remember { mutableStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_GAME_VIBRATION, 0) == 1) }
+        var gameVibration by remember { mutableStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_GAME_VIBRATION, 0) == 1) }
         TunerToggleRow(stringResource(R.string.tuner_touch_game_vibration), gameVibration, { e -> gameVibration = e; manager?.toggleGameVibration(e) }, accent)
 
-        var hotArea by remember { mutableStateOf(Settings.System.getInt(context.contentResolver, GameTouchModeManager.KEY_HOT_AREA_ENABLED, 1) == 1) }
+        var hotArea by remember { mutableStateOf(com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, GameTouchModeManager.KEY_HOT_AREA_ENABLED, 1) == 1) }
         TunerToggleRow(stringResource(R.string.tuner_touch_hot_area), hotArea, { e -> hotArea = e; manager?.toggleHotArea(e) }, accent)
 
         val pkg = tileRepository.currentGamePackage

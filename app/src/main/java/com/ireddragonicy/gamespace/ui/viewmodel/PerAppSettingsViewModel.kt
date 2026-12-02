@@ -165,17 +165,15 @@ class PerAppSettingsViewModel @Inject constructor(
         val list = builtinProfiles.toMutableList()
         val idMap = mutableMapOf<String, Int>()
         try {
-            val json = Settings.System.getStringForUser(
-                context.contentResolver,
-                "mithermal_custom_profiles", UserHandle.USER_CURRENT)
+            val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(
+                context, "mithermal_custom_profiles"
+            )
             if (!json.isNullOrEmpty()) {
                 val profiles = org.json.JSONArray(json)
                 for (i in 0 until profiles.length()) {
                     val profile = profiles.getJSONObject(i)
                     val name = profile.optString("name", "")
                     val idx = customProfileBase + i
-                    // No emoji: the UI draws a Material icon for custom profiles,
-                    // exactly like the in-game side panel.
                     list.add(idx to name)
                     val id = profile.optString("id", "")
                     if (id.isNotEmpty()) idMap[id] = idx
@@ -186,18 +184,10 @@ class PerAppSettingsViewModel @Inject constructor(
         return list
     }
 
-    /** Re-read custom profiles from Settings into [thermalProfileOptions]. */
     fun refreshThermalOptions() {
         thermalProfileOptions = computeThermalOptions()
     }
 
-    /**
-     * Select a custom profile by its stable id (the editor hands this back on
-     * RESULT_OK). Resolves the id to its current array index, refreshes the
-     * dropdown and applies it to this game in one shot — so a profile the user
-     * just created is both *visible* and *active* when they return, with no
-     * second trip through the picker.
-     */
     fun selectCustomProfileById(id: String): Boolean {
         refreshThermalOptions()
         val idx = customIdToIndex[id] ?: return false
@@ -205,26 +195,24 @@ class PerAppSettingsViewModel @Inject constructor(
         return true
     }
 
-    // Eager first fill so the sheet is never empty on first composition
-    // (also covers the rare case where loadGame() bails out early).
     init {
         refreshThermalOptions()
     }
 
-    // Dynamic resolution options — reads native display size from WMS
     val resolutionOptions: List<Pair<String, String>> by lazy {
-        val nativeW: Int
-        val nativeH: Int
-        try {
+        val pair = runCatching {
             val wm = android.view.WindowManagerGlobal.getWindowManagerService()
-                ?: return@lazy listOf("1.0" to "Native")
             val size = android.graphics.Point()
-            wm.getInitialDisplaySize(android.view.Display.DEFAULT_DISPLAY, size)
-            nativeW = size.x
-            nativeH = size.y
-        } catch (e: Exception) {
-            return@lazy listOf("1.0" to "Native")
-        }
+            wm?.getInitialDisplaySize(android.view.Display.DEFAULT_DISPLAY, size)
+            if (size.x > 0 && size.y > 0) size.x to size.y else null
+        }.getOrNull() ?: runCatching {
+            val b = context.getSystemService(android.view.WindowManager::class.java)
+                ?.maximumWindowMetrics?.bounds
+            if (b != null && b.width() > 0 && b.height() > 0) b.width() to b.height() else null
+        }.getOrNull() ?: (2032 to 3048)
+
+        val nativeW = pair.first
+        val nativeH = pair.second
 
         val scales = listOf(
             2.0   to "Ultra Sharp (2×)",

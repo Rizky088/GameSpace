@@ -49,7 +49,14 @@ object ThermalNodes {
     // ── WALT scheduler (walt.ko, /proc interface) ───────────────────────────
     const val SCHED_BOOST = "/proc/sys/walt/sched_boost"
 
-    // ── MCA charging (xm_power .ko) ─────────────────────────────────────────
+    // ── Charging & Bypass Charging (qcom-battery on sheng / xm_power on onyx) ──
+    const val QCOM_BYPASS_CHARGING = "/sys/class/qcom-battery/charging_suspend_battery"
+    const val QCOM_INPUT_SUSPEND = "/sys/class/qcom-battery/input_suspend"
+    const val QCOM_NIGHT_CHARGING = "/sys/class/qcom-battery/night_charging"
+    const val QCOM_RESTRICT_CHG = "/sys/class/qcom-battery/restrict_chg"
+    const val QCOM_RESTRICT_CUR = "/sys/class/qcom-battery/restrict_cur"
+    const val BATT_CONST_CHG_CURR = "/sys/class/power_supply/battery/constant_charge_current"
+
     const val WIRED_CHG_CURR =
         "/sys/class/xm_power/charger/charger_thermal/wired_chg_curr"
     const val WIRED_CHG_CURR2 =
@@ -58,6 +65,16 @@ object ThermalNodes {
     const val INPUT_SUSPEND =
         "/sys/devices/platform/soc/soc:mca_charge_interface/input_suspend"
 
+    /** Resolve the best bypass-charging sysfs node on the active device. */
+    fun resolveBypassNode(): String? = when {
+        KernelNodeIO.exists(QCOM_BYPASS_CHARGING) -> QCOM_BYPASS_CHARGING
+        KernelNodeIO.exists(SMART_NIGHT) -> SMART_NIGHT
+        KernelNodeIO.exists(QCOM_NIGHT_CHARGING) -> QCOM_NIGHT_CHARGING
+        KernelNodeIO.exists(QCOM_INPUT_SUSPEND) -> QCOM_INPUT_SUSPEND
+        KernelNodeIO.exists(INPUT_SUSPEND) -> INPUT_SUSPEND
+        else -> null
+    }
+
     // ── Display (mi_display .ko) ────────────────────────────────────────────
     const val DISP_PARAM = "/sys/class/mi_display/disp-DSI-0/disp_param"
     const val DISP_PARAM_HBM_ON = "01 1"
@@ -65,14 +82,13 @@ object ThermalNodes {
     const val DISP_PARAM_DC_ON = "08 1"
     const val DISP_PARAM_DC_OFF = "08 0"
 
-    // ── CPU cpufreq (per-cluster policies: 2×A725 / 3×A725 / 2×A725 / X4) ──
+    // ── CPU cpufreq fallback policies (PerfTuner prefers dynamic DeviceProfiles) ──
     val CPU_POLICY_DIRS = arrayOf(
         "/sys/devices/system/cpu/cpufreq/policy0",
-        "/sys/devices/system/cpu/cpufreq/policy2",
-        "/sys/devices/system/cpu/cpufreq/policy5",
+        "/sys/devices/system/cpu/cpufreq/policy3",
         "/sys/devices/system/cpu/cpufreq/policy7",
     )
-    val CPU_CLUSTER_NAMES = arrayOf("Silver", "Gold", "Gold+", "Prime")
+    val CPU_CLUSTER_NAMES = arrayOf("Silver", "Gold", "Prime")
 
     fun cpuScalingMax(policyDir: String) = "$policyDir/scaling_max_freq"
     fun cpuScalingMin(policyDir: String) = "$policyDir/scaling_min_freq"
@@ -95,7 +111,7 @@ object ThermalNodes {
     const val GPU_GOVERNOR = "$KGSL/devfreq/governor"
     const val GPU_AVAILABLE_GOVERNORS = "$KGSL/devfreq/available_governors"
 
-    // ── Telemetry (read-only) ───────────────────────────────────────────────
-    const val CPU_TEMP = "/sys/class/thermal/thermal_zone9/temp" // cpu-big m°C
-    const val GPU_TEMP = "/sys/class/thermal/thermal_zone24/temp" // gpu m°C
+    // ── Telemetry (read-only fallbacks; DeviceProfiles scans actual zones) ──
+    const val CPU_TEMP = "/sys/class/thermal/thermal_zone53/temp" // cpu_therm m°C
+    const val GPU_TEMP = "/sys/class/thermal/thermal_zone33/temp" // gpuss-0 m°C
 }

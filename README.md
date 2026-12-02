@@ -1,20 +1,62 @@
-# GameSpace
+# GameSpace (Xiaomi Pad 6S Pro / Magisk Port)
 
-IRedDragonICY's GameSpace is a heavily modified fork of [chaldeaprjkt's GameSpace](https://github.com/chaldeaprjkt/packages_apps_GameSpace). It serves as an advanced alternative to Google's proprietary implementation of the Game Dashboard with the goal of providing a powerful user-interface for the [Android Game Mode API](https://developer.android.com/games/gamemode/gamemode-api) and hardware-level GPU tuning.
+Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/IRedDragonICY/GameSpace) (originally forked from [chaldeaprjkt's GameSpace](https://github.com/chaldeaprjkt/packages_apps_GameSpace) with AxionOS / crDroid enhancements), adapted to run standalone via **Magisk** on **Xiaomi Pad 6S Pro (`sheng`, SM8550 / Adreno 740)** running **AOSPA (Android 14–17 / SDK 34–37)** and compatible custom ROMs.
 
-This repository has been upgraded with the following features:
-- **Jetpack Compose Migration:** Modernized and decoupled UI architecture.
-- **GPU Hardware Interception:** Added toggles for MSAA (2x/4x), Anisotropic Filtering (AF), Texture Filtering Quality, and Adreno Frame Motion Engine (AFME).
-- **Advanced Diagnostics:** Improved Thermal Profiles and Touch Latency / Sample Rate benchmarking tools.
+## Highlights (Phase 1)
 
-### Required Patches
-*Coming Soon*
+- **No ROM Rebuild Required:** Ships as a flashable Magisk module (`/system/priv-app/GameSpace` + priv-app permissions whitelist) without `android:sharedUserId="android.uid.system"`.
+- **Jetpack Compose Hub & In-Game Sidebar:** Game library carousel/grid, draggable floating sidebar, quick-settings tiles, live FPS/frametime/CPU/GPU/temp/power monitor, Danmaku notifications, screenshot, freeform apps, and key mapper.
+- **Bypass Charging (`qcom-battery`):** True hardware bypass charging via `/sys/class/qcom-battery/charging_suspend_battery` (with fallback to `input_suspend` / `xm_power`) plus configurable charge wattage / current caps.
+- **Thermal & Performance Control Plane:**
+  - Drives stock Xiaomi `mi_thermald` (`/sys/class/thermal/thermal_message/sconfig`), WALT `sched_boost`, and `power_save/powersave_mode`.
+  - Dynamic 3-cluster SM8550 CPU (`policy0` Silver / `policy3` Gold / `policy7` Prime) + Adreno 740 (`kgsl-3d0`) governor & frequency ceiling/floor tuner (`PerfTuner`).
+  - Integrated **1 Hz custom thermal curve engine** for user-defined per-cluster & GPU temperature/hysteresis curves and backlight caps without needing a custom Rust daemon.
+- **Native `/dev/xiaomi-touch` IOCTL Bridge (`gamespace_touch`):** Compiled ARM64 helper communicating directly with Xiaomi's SM8550 kernel touch driver (`0x40005403` / `0xC2085400`) when HyperOS's AIDL touch HAL is absent, alongside touch sample-rate benchmarking.
+- **Per-Game Graphics & Display Controls:** Native Android `GameManager` render downscale, SurfaceFlinger GPU composition toggle, HBM / DC dimming (`disp_param`), AOSP/vendor color mode switching, and live Diagnostics.
+
+## Build via GitHub Actions
+
+Push to `main` (or `sheng-magisk-port`) or run **Actions → Build GameSpace (sheng Magisk Module + APK) → Run workflow**:
+
+- Runs `:app:testDebugUnitTest`
+- Builds `:app:assembleRelease` (`GameSpace-v1.0-sheng.apk`)
+- Compiles `magisk/native/gamespace_touch.c` with Android NDK r27c (`aarch64-linux-android34-clang`)
+- Packages the flashable Magisk module ZIP: **`GameSpace-Sheng-Magisk-v1.0-phase1.zip`**
+
+Both the Magisk ZIP and standalone APK are attached as workflow artifacts.
+
+## Installation (Magisk)
+
+1. Download **`GameSpace-Sheng-Magisk-v1.0-phase1.zip`** from the GitHub Actions run artifacts.
+2. Open **Magisk → Modules → Install from storage** and flash the ZIP.
+3. **Reboot** the device.
+4. On first launch of **GameSpace**, approve the Magisk **Superuser** prompt so sysfs/thermal/bypass/touch controls work.
+5. Open **Settings → Diagnostics** inside GameSpace to verify all 5 core checks (Root, Monitor Service, AxPlatform, Xiaomi Touch ioctl bridge, and Bypass Charging node).
+   - `service.sh` automatically grants Overlay (`SYSTEM_ALERT_WINDOW`), Usage Access (`GET_USAGE_STATS`), `WRITE_SETTINGS`, `POST_NOTIFICATIONS`, and Doze whitelist on boot. If any permission wasn't applied on first boot, grant it once in Android Settings.
+
+> **Uninstall Safety:** Removing the module in Magisk runs `uninstall.sh`, which resets `charging_suspend_battery` and `powersave_mode` back to `0` so charging/performance are never left altered.
+
+## Roadmap (Phase 2)
+
+- **Opt-In AFME / SGSR Zygisk Layer (`IRedDragonICY/afme`):** Integrate EGL/Vulkan frame-generation and upscaling layers reading `/data/adb/gamespace/config.json` (already exported by `GameSpacePrefs`), strictly per-game opt-in with an explicit anti-cheat warning for online competitive titles.
+
+## Repository Structure
+
+- [`app/`](app/README.md) — Android application (Compose UI, overlay, thermal/perf controller, root & framework bridges)
+- [`hiddenapi-stubs/`](hiddenapi-stubs/README.md) — `compileOnly` stubs for hidden Android framework APIs
+- [`magisk/`](magisk/README.md) — Magisk module scripts, `module.prop`, and `native/gamespace_touch.c`
+- [`.github/workflows/build.yml`](.github/workflows/build.yml) — CI pipeline producing the Magisk ZIP and APK
 
 ## Credits & Acknowledgements
-Special thanks to the open-source community that made this possible:
-- **[Chaldeaprjkt (packages_apps_GameSpace)](https://github.com/chaldeaprjkt/packages_apps_GameSpace):** For the original implementation of GameSpace.
-- **[crDroid Android Project](https://github.com/crdroidandroid):** For their UI components and inspirations.
+
+Special thanks to the open-source projects and authors that made this possible:
+- **[IRedDragonICY (GameSpace)](https://github.com/IRedDragonICY/GameSpace):** Compose migration, thermal/perf tuner, custom thermal curves, FPS stats, diagnostics, and touch/GPU tuning architecture.
+- **[Chaldeaprjkt (packages_apps_GameSpace)](https://github.com/chaldeaprjkt/packages_apps_GameSpace):** Original GameSpace implementation.
+- **[AxionOS / AxionAOSP](https://github.com/AxionAOSP):** Sidebar architecture, Material 3 Expressive components, and touch feature reverse engineering.
+- **[crDroid Android Project](https://github.com/crdroidandroid):** UI components and features.
+- **exTHmUI, AOSP-Krypton, Nameless-AOSP, risingOS:** Danmaku notifications and session utilities.
+- **LSPosed (`HiddenApiBypass`)** and **Magisk (topjohnwu):** Runtime hidden API access and systemless priv-app deployment.
 
 ## License
 
-This work is licensed under [Apache 2.0 License](LICENSE.md).
+This work is licensed under the [Apache 2.0 License](LICENSE.md).

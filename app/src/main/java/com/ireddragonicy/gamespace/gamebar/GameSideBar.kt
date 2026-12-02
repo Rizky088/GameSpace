@@ -271,20 +271,13 @@ class GameSidebar(
 
     fun setGestureLock(value: Boolean) {
         tileRepository.gestureLockState.value = value
-        Settings.Secure.putIntForUser(
-            context.contentResolver,
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putSecureInt(
+            context,
             "ax_gaming_gesture_lock",
             if (value) 1 else 0,
-            UserHandle.USER_CURRENT
         )
     }
 
-    /**
-     * Toggle single-app screen recording, locked to the running game's task.
-     * SystemUI resolves the task id into a MediaProjection task session, so
-     * only the game's surface is captured — never the whole screen or the
-     * overlay itself.
-     */
     private fun toggleGameRecording() {
         val gamePkg = tileRepository.currentGamePackage
         val taskId = runCatching {
@@ -293,12 +286,8 @@ class GameSidebar(
                     it.baseActivity?.packageName == gamePkg
             }?.taskId
                 ?: ActivityTaskManager.getService()?.focusedRootTaskInfo?.taskId
-        }.getOrNull()
-        if (taskId != null) {
-            platform.performAction(AxPlatformClient.ACTION_GAME_RECORD, taskId.toString())
-        } else {
-            android.util.Log.w("GameSidebar", "Record: no task found for $gamePkg")
-        }
+        }.getOrNull() ?: 0
+        platform.performAction(AxPlatformClient.ACTION_GAME_RECORD, taskId.toString())
     }
 
     fun onConfigurationChanged(newConfig: Configuration) {
@@ -328,16 +317,15 @@ class GameSidebar(
         isIdleState.value = false
 
         tileRepository.refreshPlatformStates()
-        // Refresh AFME state from sysprop
-        tileRepository.afmeState.value =
+        tileRepository.afmeState.value = runCatching {
             SystemProperties.getBoolean("persist.sys.afme.enable", false)
+        }.getOrDefault(false)
         fpsInteractor.start()
         brightnessInteractor.start()
 
         val pv = createPanelView()
         panelView = pv
 
-        // Dismiss panel when user touches outside
         pv.setOnTouchListener { _, event ->
             if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
                 handler.post { requestDismissPanel() }
@@ -345,15 +333,20 @@ class GameSidebar(
             false
         }
 
-        // Panel kini bersifat layar penuh (MATCH_PARENT), posisinya digeser dari dalam Compose
         panelLayoutParam.gravity = Gravity.CENTER
         panelLayoutParam.x = 0
         panelLayoutParam.y = 0
 
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_SYSTEM)
-            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_SYSTEM)
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setThreadGroupAndCpuset(
+                Process.myTid(),
+                com.ireddragonicy.gamespace.root.FrameworkCompat.THREAD_GROUP_SYSTEM,
+            )
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setProcessGroup(
+                Process.myPid(),
+                com.ireddragonicy.gamespace.root.FrameworkCompat.THREAD_GROUP_SYSTEM,
+            )
             wm.addView(pv, panelLayoutParam)
             gameBarView.visibility = View.GONE
         } catch (_: Exception) {
@@ -380,8 +373,14 @@ class GameSidebar(
         }
         runCatching {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_BACKGROUND)
-            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_BACKGROUND)
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setThreadGroupAndCpuset(
+                Process.myTid(),
+                com.ireddragonicy.gamespace.root.FrameworkCompat.THREAD_GROUP_BACKGROUND,
+            )
+            com.ireddragonicy.gamespace.root.FrameworkCompat.setProcessGroup(
+                Process.myPid(),
+                com.ireddragonicy.gamespace.root.FrameworkCompat.THREAD_GROUP_BACKGROUND,
+            )
         }
 
         if (!shouldClose) {
@@ -554,7 +553,8 @@ class GameSidebar(
                                 addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
                                     override fun onViewAttachedToWindow(v: android.view.View) {
                                         try {
-                                            v.viewRootImpl?.createBackgroundBlurDrawable()?.let { drawable ->
+                                            com.ireddragonicy.gamespace.root.FrameworkCompat
+                                                .createBackgroundBlurDrawable(v)?.let { drawable ->
                                                 drawable.setBlurRadius(radius)
                                                 drawable.setCornerRadius(with(density) { 12.dp.toPx() })
                                                 v.background = drawable
@@ -870,16 +870,39 @@ class GameSidebar(
 
     private fun updateFpsTracking() {
         if (showFpsState.value) {
-            taskManager?.focusedRootTaskInfo?.taskId?.let {
-                wm.registerTaskFpsCallback(it, Runnable::run, taskFpsCallback)
+            val taskId = runCatching { taskManager?.focusedRootTaskInfo?.taskId }.getOrNull()
+            val registered = if (taskId != null) {
+                com.ireddragonicy.gamespace.root.FrameworkCompat
+                    .registerTaskFpsCallback(wm, taskId, Runnable::run, taskFpsCallback)
+            } else {
+                false
+            }
+            if (!registered) {
+                fpsInteractor.start()
+                handler.post(fpsFallbackPoller)
             }
         } else {
             stopFpsTracking()
         }
     }
 
+    private val fpsFallbackPoller = object : Runnable {
+        override fun run() {
+            if (!showFpsState.value || shouldClose) return
+            val latest = fpsInteractor.realFpsHistory.value.lastOrNull()
+            if (latest != null && latest > 0f) {
+                val formatted = DecimalFormat("#").apply {
+                    roundingMode = RoundingMode.HALF_EVEN
+                }.format(latest)
+                fpsTextState.value = formatted
+            }
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
     private fun stopFpsTracking() {
-        runCatching { wm.unregisterTaskFpsCallback(taskFpsCallback) }
+        handler.removeCallbacks(fpsFallbackPoller)
+        com.ireddragonicy.gamespace.root.FrameworkCompat.unregisterTaskFpsCallback(wm, taskFpsCallback)
     }
 
     // ──────────────────────────────────────────────────────────────────

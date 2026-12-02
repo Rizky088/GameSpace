@@ -71,22 +71,22 @@ class GameTouchModeManager(private val context: Context) {
     // ──────────────────────────────────────────────────────────────────
 
     private fun getBoolSetting(key: String, default: Boolean = true): Boolean {
-        return Settings.System.getInt(
-            context.contentResolver, key, if (default) 1 else 0
+        return com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
+            context, key, if (default) 1 else 0
         ) == 1
     }
 
     private fun getIntSetting(key: String, default: Int): Int {
-        return Settings.System.getInt(context.contentResolver, key, default)
+        return com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(context, key, default)
     }
 
     private fun getPerAppBoolSetting(key: String, packageName: String, default: Boolean): Boolean {
-        val json = Settings.System.getStringForUser(context.contentResolver, key, android.os.UserHandle.USER_CURRENT) ?: return default
+        val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(context, key) ?: return default
         return try { org.json.JSONObject(json).optBoolean(packageName, default) } catch (e: Exception) { default }
     }
 
     private fun getPerAppIntSetting(key: String, packageName: String, default: Int): Int {
-        val json = Settings.System.getStringForUser(context.contentResolver, key, android.os.UserHandle.USER_CURRENT) ?: return default
+        val json = com.ireddragonicy.gamespace.root.GameSpacePrefs.getString(context, key) ?: return default
         return try { org.json.JSONObject(json).optInt(packageName, default) } catch (e: Exception) { default }
     }
 
@@ -94,12 +94,6 @@ class GameTouchModeManager(private val context: Context) {
     // Session lifecycle
     // ──────────────────────────────────────────────────────────────────
 
-    /**
-     * Called when a game session starts.
-     * Activates all user-enabled touch optimizations.
-     *
-     * @param packageName The game's package name
-     */
     fun onGameStart(packageName: String) {
         if (!client.isAvailable) {
             Log.w(TAG, "Touch feature HAL not available, skipping touch optimizations")
@@ -109,27 +103,17 @@ class GameTouchModeManager(private val context: Context) {
         currentPackage = packageName
         isSessionActive = true
 
-        // 1. Register game package with HAL
         client.setModePackageName(XiaomiTouchFeatureClient.MODE_GAME_PACKAGE_NAME, packageName)
-
-        // 2. Signal game start
         client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_START, 1)
-
-        // 3. Apply user-configured features
         applyUserSettings()
 
         Log.i(TAG, "Game touch session started: $packageName")
     }
 
-    /**
-     * Called when a game session ends.
-     * Deactivates all touch optimizations, restoring defaults.
-     */
     fun onGameStop() {
         if (!isSessionActive) return
 
         if (client.isAvailable) {
-            // Reset all features to defaults
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_START, 0)
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, 0)
 
@@ -146,26 +130,19 @@ class GameTouchModeManager(private val context: Context) {
         Log.i(TAG, "Game touch session stopped")
     }
 
-    /**
-     * Re-applies all user settings during an active session.
-     * Called when user toggles settings in the GamePanel.
-     */
     fun applyUserSettings() {
         if (!isSessionActive || !client.isAvailable) return
 
-        // HTSR
         if (getBoolSetting(KEY_HTSR_ENABLED, true)) {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, 1)
         } else {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, 0)
         }
 
-        // Super Touch (THP interpolation — enables 480Hz effective rate)
         val superTouchEnabled = getBoolSetting(KEY_SUPER_TOUCH_ENABLED, true)
         val superTouchLevel = getIntSetting(KEY_SUPER_TOUCH_LEVEL, 100)
         client.setSuperTouch(superTouchEnabled, superTouchLevel)
 
-        // Enable full SuperCore pipeline for maximum touch performance
         if (superTouchEnabled) {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_SUPER_CORE,
                 XiaomiTouchFeatureClient.SUPER_CORE_VSYNCBUFFER_ON)
@@ -175,18 +152,13 @@ class GameTouchModeManager(private val context: Context) {
                 XiaomiTouchFeatureClient.SUPER_CORE_DYNAMIC_DROPBUFFER_ON)
         }
 
-        // First Frame Boost
         client.setFirstFrameBoost(getBoolSetting(KEY_FIRST_FRAME_BOOST, true))
-
-        // Game Vibration
         client.setGameVibration(getBoolSetting(KEY_GAME_VIBRATION, false))
 
-        // Hot Area
         val hotAreaEnabled = getBoolSetting(KEY_HOT_AREA_ENABLED, true)
         client.setHotAreaAppSet(hotAreaEnabled)
         client.setHotAreaAdaptive(hotAreaEnabled)
 
-        // Apply advanced touch tuning per-app
         currentPackage?.let { pkg ->
             val superReport = getPerAppBoolSetting("gamespace_touch_super_report", pkg, true)
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_SUPER_REPORT_RATE, if (superReport) 1 else 0)
@@ -218,27 +190,18 @@ class GameTouchModeManager(private val context: Context) {
     // Individual toggle methods (for GamePanel UI)
     // ──────────────────────────────────────────────────────────────────
 
-    /**
-     * Toggle HTSR (High Touch Sampling Rate).
-     * Increases touch polling rate from default (~120Hz) to maximum (~480Hz).
-     */
     fun toggleHTSR(enabled: Boolean) {
-        Settings.System.putInt(context.contentResolver, KEY_HTSR_ENABLED, if (enabled) 1 else 0)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_HTSR_ENABLED, if (enabled) 1 else 0)
         if (isSessionActive) {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, if (enabled) 1 else 0)
         }
     }
 
-    /**
-     * Toggle Super Touch (enhanced touch tracking).
-     * Improves touch accuracy and reduces jitter during fast swipes.
-     */
     fun toggleSuperTouch(enabled: Boolean) {
-        Settings.System.putInt(context.contentResolver, KEY_SUPER_TOUCH_ENABLED, if (enabled) 1 else 0)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_SUPER_TOUCH_ENABLED, if (enabled) 1 else 0)
         if (isSessionActive) {
             val level = getIntSetting(KEY_SUPER_TOUCH_LEVEL, 100)
             client.setSuperTouch(enabled, level)
-            // Also toggle VsyncBuffer + PendingBuffer + DynamicDropBuffer
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_SUPER_CORE,
                 if (enabled) XiaomiTouchFeatureClient.SUPER_CORE_VSYNCBUFFER_ON
                 else XiaomiTouchFeatureClient.SUPER_CORE_VSYNCBUFFER_OFF)
@@ -251,46 +214,30 @@ class GameTouchModeManager(private val context: Context) {
         }
     }
 
-    /**
-     * Set super touch sensitivity level.
-     * @param level 0-100 (higher = more sensitive)
-     */
     fun setSuperTouchLevel(level: Int) {
         val clamped = level.coerceIn(0, 100)
-        Settings.System.putInt(context.contentResolver, KEY_SUPER_TOUCH_LEVEL, clamped)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_SUPER_TOUCH_LEVEL, clamped)
         if (isSessionActive && getBoolSetting(KEY_SUPER_TOUCH_ENABLED, false)) {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_SUPER_TOUCH_LEVEL, clamped)
         }
     }
 
-    /**
-     * Toggle First Frame Boost.
-     * Eliminates touch latency spike on first contact after idle period.
-     */
     fun toggleFirstFrameBoost(enabled: Boolean) {
-        Settings.System.putInt(context.contentResolver, KEY_FIRST_FRAME_BOOST, if (enabled) 1 else 0)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_FIRST_FRAME_BOOST, if (enabled) 1 else 0)
         if (isSessionActive) {
             client.setFirstFrameBoost(enabled)
         }
     }
 
-    /**
-     * Toggle game vibration (4D haptics).
-     * Provides haptic feedback mapped to in-game touch events.
-     */
     fun toggleGameVibration(enabled: Boolean) {
-        Settings.System.putInt(context.contentResolver, KEY_GAME_VIBRATION, if (enabled) 1 else 0)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_GAME_VIBRATION, if (enabled) 1 else 0)
         if (isSessionActive) {
             client.setGameVibration(enabled)
         }
     }
 
-    /**
-     * Toggle hot area mode (game-specific touch zones).
-     * Optimizes touch sensitivity for game control areas.
-     */
     fun toggleHotArea(enabled: Boolean) {
-        Settings.System.putInt(context.contentResolver, KEY_HOT_AREA_ENABLED, if (enabled) 1 else 0)
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_HOT_AREA_ENABLED, if (enabled) 1 else 0)
         if (isSessionActive) {
             client.setHotAreaAppSet(enabled)
             client.setHotAreaAdaptive(enabled)

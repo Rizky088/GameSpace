@@ -27,7 +27,6 @@ import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.AudioSystem
 import android.net.Uri
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
@@ -59,11 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.axion.compose.lifecycle.repeatWhenAttached
-import dagger.hilt.android.qualifiers.ApplicationContext
-import dagger.hilt.android.scopes.ServiceScoped
 import com.ireddragonicy.gamespace.R
 import com.ireddragonicy.gamespace.data.AppSettings
+import com.ireddragonicy.gamespace.root.FrameworkCompat
 import com.ireddragonicy.gamespace.utils.dp as extDp
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.android.scopes.ServiceScoped
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 
@@ -72,22 +72,23 @@ class CallListener @Inject constructor(
     @ApplicationContext private val context: Context,
     private val appSettings: AppSettings,
 ) {
-    private val audioManager = context.getSystemService(AudioManager::class.java)!!
-    private val telephonyManager = context.getSystemService(TelephonyManager::class.java)!!
-    private val telecomManager = context.getSystemService(TelecomManager::class.java)!!
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
+    private val telecomManager = context.getSystemService(TelecomManager::class.java)
     private val windowManager = context.getSystemService(WindowManager::class.java)!!
 
     private val callsMode get() = appSettings.callsMode
     private val callOverlayEnabled get() = appSettings.callOverlayEnabled
 
-    private var previousAudioMode = audioManager.mode
+    private var previousAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
 
     private var ringerOverlay: ComposeView? = null
     private var isOverlayShowing = false
+    private var callbackRegistered = false
 
     private val telephonyCallback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
         override fun onCallStateChanged(state: Int) {
-            val number = "" // No longer provided in TelephonyCallback
+            val number = ""
             when (state) {
                 TelephonyManager.CALL_STATE_RINGING -> handleIncomingCall(number)
                 TelephonyManager.CALL_STATE_OFFHOOK -> handleOffhookState()
@@ -97,24 +98,31 @@ class CallListener @Inject constructor(
     }
 
     fun init() {
-        previousAudioMode = audioManager.mode
-        telephonyManager.registerTelephonyCallback(
-            context.mainExecutor,
-            telephonyCallback
-        )
+        previousAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+        runCatching {
+            telephonyManager?.registerTelephonyCallback(
+                context.mainExecutor,
+                telephonyCallback
+            )
+            callbackRegistered = telephonyManager != null
+        }
     }
 
     fun destroy() {
-        telephonyManager.unregisterTelephonyCallback(telephonyCallback)
+        if (callbackRegistered) {
+            runCatching { telephonyManager?.unregisterTelephonyCallback(telephonyCallback) }
+            callbackRegistered = false
+        }
         dismissRingerOverlay(immediate = true)
     }
 
+    @SuppressLint("MissingPermission")
     private fun handleIncomingCall(incomingNumber: String) {
         val displayName = lookupContactName(incomingNumber).ifEmpty { incomingNumber }
 
         when (callsMode) {
             1 -> {
-                telecomManager.acceptRingingCall()
+                runCatching { telecomManager?.acceptRingingCall() }
                 Toast.makeText(
                     context,
                     context.getString(R.string.in_game_calls_received_number, displayName),
@@ -123,7 +131,7 @@ class CallListener @Inject constructor(
                 return
             }
             2 -> {
-                telecomManager.endCall()
+                runCatching { telecomManager?.endCall() }
                 Toast.makeText(
                     context,
                     context.getString(R.string.in_game_calls_rejected_number, displayName),
@@ -138,18 +146,19 @@ class CallListener @Inject constructor(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun handleOffhookState() {
         dismissRingerOverlay()
 
         if (callsMode == 0 || callsMode == 2) return
 
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
         if (isHeadsetPluggedIn()) {
-            audioManager.isSpeakerphoneOn = false
-            AudioSystem.setForceUse(AudioSystem.FOR_COMMUNICATION, AudioSystem.FORCE_NONE)
+            audioManager?.isSpeakerphoneOn = false
+            FrameworkCompat.setForceUseSpeaker(false)
         } else {
-            audioManager.isSpeakerphoneOn = true
-            AudioSystem.setForceUse(AudioSystem.FOR_COMMUNICATION, AudioSystem.FORCE_SPEAKER)
+            audioManager?.isSpeakerphoneOn = true
+            FrameworkCompat.setForceUseSpeaker(true)
         }
     }
 
@@ -158,12 +167,12 @@ class CallListener @Inject constructor(
 
         if (callsMode == 0 || callsMode == 2) return
 
-        audioManager.mode = previousAudioMode
-        AudioSystem.setForceUse(AudioSystem.FOR_COMMUNICATION, AudioSystem.FORCE_NONE)
+        audioManager?.mode = previousAudioMode
+        FrameworkCompat.setForceUseSpeaker(false)
     }
 
     private fun isHeadsetPluggedIn(): Boolean {
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return false
         return devices.any {
             it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                     it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
@@ -190,6 +199,7 @@ class CallListener @Inject constructor(
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun showRingerOverlay(incomingNumber: String) {
         if (isOverlayShowing) return
 
@@ -230,12 +240,12 @@ class CallListener @Inject constructor(
                         ) {
                             CallOverlay(
                                 onAccept = {
-                                    telecomManager.acceptRingingCall()
+                                    runCatching { telecomManager?.acceptRingingCall() }
                                     handleOffhookState()
                                     dismissRingerOverlay()
                                 },
                                 onReject = {
-                                    telecomManager.endCall()
+                                    runCatching { telecomManager?.endCall() }
                                     dismissRingerOverlay()
                                 },
                                 onDismiss = { dismissRingerOverlay() },

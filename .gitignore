@@ -10,7 +10,8 @@
 .cxx
 local.properties
 /app/release
-/magisk*
+/magisk/bin
+/magisk/system
 /prebuilts
 /SettingsLib
 /gradlew.bat

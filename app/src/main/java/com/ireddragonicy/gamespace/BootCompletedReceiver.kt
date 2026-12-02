@@ -18,7 +18,6 @@ package com.ireddragonicy.gamespace
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.UserHandle
 import android.util.Log
 import com.ireddragonicy.gamespace.gamebar.GameSpaceService
 
@@ -31,7 +30,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             Log.d(TAG, "Boot completed, starting GameSpaceService")
             try {
                 val serviceIntent = Intent(context, GameSpaceService::class.java)
-                context.startServiceAsUser(serviceIntent, UserHandle.CURRENT)
+                context.startForegroundService(serviceIntent)
                 Log.i(TAG, "GameSpaceService started after boot")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start GameSpaceService after boot", e)

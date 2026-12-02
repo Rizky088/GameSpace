@@ -622,9 +622,9 @@ class TileRepository @Inject constructor(
             )
         )
 
-        if (SystemProperties.getBoolean("persist.sys.target_supports_touch_boost", false)) {
+        if (runCatching { SystemProperties.getBoolean("persist.sys.target_supports_touch_boost", false) }.getOrDefault(false)) {
             val touchBoostState = mutableStateOf(
-                SystemProperties.getInt("persist.sys.touchboost_enable", 0) == 1
+                runCatching { SystemProperties.getInt("persist.sys.touchboost_enable", 0) == 1 }.getOrDefault(false)
             )
             add(
                 ToggleableTile(
@@ -634,7 +634,7 @@ class TileRepository @Inject constructor(
                     state = touchBoostState,
                     setter = {
                         val newVal = if (it) 1 else 0
-                        SystemProperties.set("persist.sys.touchboost_enable", "$newVal")
+                        com.ireddragonicy.gamespace.root.RootShell.setPropAsync("persist.sys.touchboost_enable", "$newVal")
                         touchBoostState.value = it
                     }
                 )
@@ -661,7 +661,7 @@ class TileRepository @Inject constructor(
                 icon = R.drawable.materialsymbols_ic_auto_awesome_rounded_filled,
                 state = afmeState,
                 setter = {
-                    SystemProperties.set("persist.sys.afme.enable", if (it) "1" else "0")
+                    com.ireddragonicy.gamespace.root.RootShell.setPropAsync("persist.sys.afme.enable", if (it) "1" else "0")
                     afmeState.value = it
                 }
             )
@@ -763,7 +763,7 @@ class TileRepository @Inject constructor(
 
     val gestureLockState: MutableState<Boolean> = mutableStateOf(false)
     val afmeState: MutableState<Boolean> = mutableStateOf(
-        SystemProperties.getBoolean("persist.sys.afme.enable", false)
+        runCatching { SystemProperties.getBoolean("persist.sys.afme.enable", false) }.getOrDefault(false)
     )
 
     // --- Touch feature states (from Xiaomi Touch HAL) ---

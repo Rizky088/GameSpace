@@ -13,8 +13,6 @@ package com.ireddragonicy.gamespace.settings
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.UserHandle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import dagger.hilt.android.AndroidEntryPoint
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
 import com.ireddragonicy.gamespace.ui.viewmodel.PerAppSettingsViewModel
 import androidx.activity.result.contract.ActivityResultContracts
 import com.ireddragonicy.gamespace.thermal.ThermalProfiles
@@ -34,8 +33,8 @@ import com.ireddragonicy.gamespace.thermal.custom.CustomProfileEditorActivity
  * (tabbed + grouped). The legacy [PerAppSettingsFragment] / per_app_preferences
  * XML are no longer used and may be deleted.
  */
-@AndroidEntryPoint(ComponentActivity::class)
-class PerAppSettingsActivity : Hilt_PerAppSettingsActivity() {
+@AndroidEntryPoint
+class PerAppSettingsActivity : ComponentActivity() {
 
     private val viewModel: PerAppSettingsViewModel by viewModels()
 
@@ -61,10 +60,9 @@ class PerAppSettingsActivity : Hilt_PerAppSettingsActivity() {
     }
 
     private fun resolveCustomIndex(id: String): Int? {
-        val json = Settings.System.getStringForUser(
-            contentResolver,
+        val json = GameSpacePrefs.getString(
+            this,
             ThermalProfiles.KEY_CUSTOM_PROFILES,
-            UserHandle.USER_CURRENT,
         ) ?: return null
         return runCatching {
             val arr = org.json.JSONArray(json)

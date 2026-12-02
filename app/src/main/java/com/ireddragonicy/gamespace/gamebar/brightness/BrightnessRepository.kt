@@ -22,9 +22,11 @@ import android.hardware.display.BrightnessInfo
 import android.hardware.display.DisplayManager
 import android.provider.Settings
 import android.view.Display
+import com.android.settingslib.display.BrightnessUtils.*
+import com.ireddragonicy.gamespace.root.FrameworkCompat
+import com.ireddragonicy.gamespace.root.GameSpacePrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import com.android.settingslib.display.BrightnessUtils.*
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,50 +35,57 @@ class BrightnessRepository @Inject constructor(private val context: Context) {
 
     private val contentResolver: ContentResolver = context.contentResolver
     private val displayManager: DisplayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-    private val display: Display? = context.display
+    private val display: Display?
+        get() = runCatching { context.display }.getOrNull()
+            ?: displayManager.getDisplay(Display.DEFAULT_DISPLAY)
 
     private val _brightnessInfo = MutableStateFlow<BrightnessInfo?>(null)
     val brightnessInfo: StateFlow<BrightnessInfo?> = _brightnessInfo
 
     private val _isAuto = MutableStateFlow<Boolean?>(null)
     val isAuto: StateFlow<Boolean?> = _isAuto
-    
+
     private var observerRegistered = false
     private var observer: ContentObserver? = null
 
     fun refresh() {
-        _isAuto.value = Settings.System.getInt(
-            contentResolver,
+        _isAuto.value = GameSpacePrefs.getSystemInt(
+            context,
             Settings.System.SCREEN_BRIGHTNESS_MODE,
-            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
         ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
 
-        _brightnessInfo.value = display?.brightnessInfo
+        _brightnessInfo.value = FrameworkCompat.getBrightnessInfo(display)
     }
 
     fun setBrightness(percent: Float) {
-        _brightnessInfo.value?.let { info ->
-            val gamma = GAMMA_SPACE_MIN + percent * (GAMMA_SPACE_MAX - GAMMA_SPACE_MIN)
-            val linear = convertGammaToLinearFloat(
+        val clampedPct = percent.coerceIn(0f, 1f)
+        val info = _brightnessInfo.value
+        val linear = if (info != null) {
+            val gamma = GAMMA_SPACE_MIN + clampedPct * (GAMMA_SPACE_MAX - GAMMA_SPACE_MIN)
+            convertGammaToLinearFloat(
                 gamma.toInt(),
                 info.brightnessMinimum,
-                info.brightnessMaximum
+                info.brightnessMaximum,
             ).coerceIn(0f, 1f)
+        } else {
+            clampedPct
+        }
 
-            display?.displayId?.let { id ->
-                displayManager.setBrightness(id, linear)
-            }
+        val id = display?.displayId ?: Display.DEFAULT_DISPLAY
+        val applied = FrameworkCompat.setBrightness(displayManager, id, linear)
+        if (!applied) {
+            val intVal = (linear * 255f).toInt().coerceIn(1, 255)
+            GameSpacePrefs.putSystemInt(context, Settings.System.SCREEN_BRIGHTNESS, intVal)
         }
     }
 
     fun setAutoMode(enabled: Boolean) {
-        Settings.System.putInt(
-            contentResolver,
+        GameSpacePrefs.putSystemInt(
+            context,
             Settings.System.SCREEN_BRIGHTNESS_MODE,
-            if (enabled)
-                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-            else
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            if (enabled) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
         )
         refresh()
     }
@@ -90,21 +99,22 @@ class BrightnessRepository @Inject constructor(private val context: Context) {
             }
         }
 
-        contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
-            false, observer!!
-        )
-
-        contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
-            false, observer!!
-        )
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false, observer!!
+            )
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+                false, observer!!
+            )
+        }
         refresh()
     }
-    
+
     fun dispose() {
         if (!observerRegistered || observer == null) return
         observerRegistered = false
-        contentResolver.unregisterContentObserver(observer!!)
+        runCatching { contentResolver.unregisterContentObserver(observer!!) }
     }
 }
