@@ -22,9 +22,35 @@ object RootShell {
 
     private val lock = Any()
     private val seq = AtomicLong(0L)
-    private val rootChecked = AtomicBoolean(false)
     @Volatile
     private var rootAvailable = false
+    @Volatile
+    private var lastRootCheckMs = 0L
+    @Volatile
+    private var resolvedSuPath: String? = null
+
+    private val SU_CANDIDATES = arrayOf(
+        "/debug_ramdisk/su",
+        "/sbin/su",
+        "/system/bin/su",
+        "/system/xbin/su",
+        "/vendor/bin/su",
+        "/su/bin/su",
+    )
+
+    val suBinary: String
+        get() = resolvedSuPath ?: findSuBinary()
+
+    private fun findSuBinary(): String {
+        val found = SU_CANDIDATES.firstOrNull { path ->
+            runCatching {
+                val f = java.io.File(path)
+                f.exists() && f.canExecute()
+            }.getOrDefault(false)
+        } ?: "su"
+        resolvedSuPath = found
+        return found
+    }
 
     private var process: Process? = null
     private var writer: BufferedWriter? = null
@@ -32,19 +58,27 @@ object RootShell {
 
     val isRootAvailable: Boolean
         get() {
-            if (!rootChecked.get()) {
-                synchronized(lock) {
-                    if (!rootChecked.get()) {
-                        rootAvailable = ensureSessionLocked() && execLocked("id")?.contains("uid=0") == true
-                        rootChecked.set(true)
-                        Log.i(TAG, "Root availability: $rootAvailable")
-                    }
-                }
+            if (rootAvailable) return true
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastRootCheckMs < 3_000L) return false
+            synchronized(lock) {
+                if (rootAvailable) return true
+                val nowLocked = android.os.SystemClock.elapsedRealtime()
+                if (nowLocked - lastRootCheckMs < 3_000L) return false
+                lastRootCheckMs = nowLocked
+                val ok = ensureSessionLocked() && execLocked("id")?.contains("uid=0") == true
+                rootAvailable = ok
+                Log.i(TAG, "Root availability: $ok (su=$suBinary)")
+                return ok
             }
-            return rootAvailable
         }
 
     fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    private fun startSuProcess(su: String, mountMaster: Boolean): Process {
+        val cmd = if (mountMaster) arrayOf(su, "--mount-master") else arrayOf(su)
+        return ProcessBuilder(*cmd).redirectErrorStream(true).start()
+    }
 
     private fun ensureSessionLocked(): Boolean {
         val p = process
@@ -52,17 +86,39 @@ object RootShell {
             return true
         }
         closeLocked()
+        val su = findSuBinary()
+        val attempts = listOf(true, false)
+        for (mm in attempts) {
+            try {
+                val proc = startSuProcess(su, mountMaster = mm)
+                process = proc
+                writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
+                reader = BufferedReader(InputStreamReader(proc.inputStream))
+                // Verify the shell responds (handles su builds without --mount-master)
+                val check = execProbeLocked()
+                if (check) return true
+                closeLocked()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to open root shell ($su mm=$mm): ${e.message}")
+                closeLocked()
+            }
+        }
+        return false
+    }
+
+    private fun execProbeLocked(): Boolean {
+        val w = writer ?: return false
+        val r = reader ?: return false
+        val token = "${SENTINEL_PREFIX}PROBE_${seq.incrementAndGet()}__"
         return try {
-            val pb = ProcessBuilder("su")
-            pb.redirectErrorStream(true)
-            val proc = pb.start()
-            process = proc
-            writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
-            reader = BufferedReader(InputStreamReader(proc.inputStream))
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to open root shell: ${e.message}")
-            closeLocked()
+            w.write("echo $token")
+            w.newLine()
+            w.flush()
+            while (true) {
+                val line = r.readLine() ?: return false
+                if (line.contains(token)) return true
+            }
+        } catch (_: Exception) {
             false
         }
     }

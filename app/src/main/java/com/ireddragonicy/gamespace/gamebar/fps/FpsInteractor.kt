@@ -95,7 +95,7 @@ class FpsInteractor @Inject constructor(private val context: Context) {
                 var proc: Process? = null
                 try {
                     val cmd = if (RootShell.isRootAvailable) {
-                        arrayOf("su", "-c", "logcat -s AFME:I -T 1 -v brief")
+                        arrayOf(RootShell.suBinary, "-c", "logcat -s AFME:I -T 1 -v brief")
                     } else {
                         arrayOf("logcat", "-s", "AFME:I", "-T", "1", "-v", "brief")
                     }

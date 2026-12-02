@@ -76,10 +76,12 @@ object KernelNodeIO {
             return true
         }
         if (path in missingPaths) return false
-        if (RootShell.isRootAvailable && RootShell.exists(path)) {
-            return true
+        if (RootShell.isRootAvailable) {
+            if (RootShell.exists(path)) {
+                return true
+            }
+            missingPaths.add(path)
         }
-        missingPaths.add(path)
         return false
     }
 

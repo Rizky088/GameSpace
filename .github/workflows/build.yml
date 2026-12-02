@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -64,6 +64,7 @@ jobs:
 
       - name: Package flashable Magisk module ZIP
         run: |
+          MOD_VER=$(grep -m1 '^version=' magisk/module.prop | cut -d= -f2)
           STAGE="build/magisk-stage"
           mkdir -p \
             "$STAGE/META-INF/com/google/android" \
@@ -81,7 +82,7 @@ jobs:
           APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -f "$APK_SRC"
           cp "$APK_SRC" "$STAGE/system/priv-app/GameSpace/GameSpace.apk"
-          cp "$APK_SRC" "build/GameSpace-v1.0-sheng.apk"
+          cp "$APK_SRC" "build/GameSpace-${MOD_VER}.apk"
 
           cp app/src/main/privapp_whitelist_com.ireddragonicy.gamespace.xml \
             "$STAGE/system/etc/permissions/privapp-permissions-com.ireddragonicy.gamespace.xml"
@@ -93,19 +94,20 @@ jobs:
             "$STAGE/service.sh" \
             "$STAGE/uninstall.sh"
 
-          (cd "$STAGE" && zip -r9 ../GameSpace-Sheng-Magisk-v1.0-phase1.zip .)
-          ls -lh build/GameSpace-Sheng-Magisk-v1.0-phase1.zip build/GameSpace-v1.0-sheng.apk
+          (cd "$STAGE" && zip -r9 "../GameSpace-Sheng-Magisk-${MOD_VER}.zip" .)
+          echo "MOD_VER=${MOD_VER}" >> "$GITHUB_ENV"
+          ls -lh "build/GameSpace-Sheng-Magisk-${MOD_VER}.zip" "build/GameSpace-${MOD_VER}.apk"
 
       - name: Upload Magisk module ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: GameSpace-Sheng-Magisk-v1.0-phase1
-          path: build/GameSpace-Sheng-Magisk-v1.0-phase1.zip
+          name: GameSpace-Sheng-Magisk-${{ env.MOD_VER }}
+          path: build/GameSpace-Sheng-Magisk-${{ env.MOD_VER }}.zip
           if-no-files-found: error
 
       - name: Upload standalone APK
         uses: actions/upload-artifact@v4
         with:
-          name: GameSpace-v1.0-sheng-apk
-          path: build/GameSpace-v1.0-sheng.apk
+          name: GameSpace-${{ env.MOD_VER }}-apk
+          path: build/GameSpace-${{ env.MOD_VER }}.apk
           if-no-files-found: error

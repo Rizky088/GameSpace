@@ -204,14 +204,16 @@ object XiaomiTouchFeatureClient {
         synchronized(this) {
             if (!helperChecked) {
                 val root = com.ireddragonicy.gamespace.root.RootShell
-                cachedHelperPath = if (root.isRootAvailable && root.exists(TOUCH_DEVICE)) {
-                    HELPER_PATHS.firstOrNull { root.execSuccess("[ -x ${root.quote(it)} ]") }
-                } else {
-                    null
-                }
-                helperChecked = true
-                if (cachedHelperPath != null) {
-                    Log.i(TAG, "Using /dev/xiaomi-touch ioctl bridge: $cachedHelperPath")
+                if (root.isRootAvailable) {
+                    cachedHelperPath = if (root.exists(TOUCH_DEVICE)) {
+                        HELPER_PATHS.firstOrNull { root.execSuccess("[ -x ${root.quote(it)} ]") }
+                    } else {
+                        null
+                    }
+                    helperChecked = true
+                    if (cachedHelperPath != null) {
+                        Log.i(TAG, "Using /dev/xiaomi-touch ioctl bridge: $cachedHelperPath")
+                    }
                 }
             }
         }

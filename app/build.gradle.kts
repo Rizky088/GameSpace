@@ -16,8 +16,8 @@ android {
         applicationId = "com.ireddragonicy.gamespace"
         minSdk = 34
         targetSdk = 36
-        versionCode = 101
-        versionName = "1.0-sheng"
+        versionCode = 102
+        versionName = "1.0.1-sheng"
     }
 
     signingConfigs {
