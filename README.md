@@ -4,8 +4,9 @@ Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/I
 
 ## Highlights (Phase 1)
 
-- **No ROM Rebuild Required:** Ships as a flashable Magisk module (`/system/priv-app/GameSpace` + priv-app permissions whitelist) without `android:sharedUserId="android.uid.system"`.
-- **Jetpack Compose Hub & In-Game Sidebar:** Game library carousel/grid, draggable floating sidebar, quick-settings tiles, live FPS/frametime/CPU/GPU/temp/power monitor, Danmaku notifications, screenshot, freeform apps, and key mapper.
+- **No ROM Rebuild Required:** Ships as a flashable Magisk / KernelSU Next (OverlayFS & NoMount) module (`/system/priv-app/GameSpace` + priv-app permissions whitelist) without `android:sharedUserId="android.uid.system"`.
+- **PixelOS / AOSPA Material You UI:** Adaptive light/dark dynamic color across the Hub & Settings, smooth Material You rounded overlay panels (`28dp`), tonal Quick Settings pills, sleek floating telemetry pills, one-tap tile/app/game removal, and a Reset Defaults option.
+- **Ultra-Low Background Overhead:** Pauses foreground polling completely when the screen is off (`0.00%` screen-off CPU) and uses adaptive idle polling (`2.5s` idle / `1.5s` in-game).
 - **Bypass Charging (`qcom-battery`):** True hardware bypass charging via `/sys/class/qcom-battery/charging_suspend_battery` (with fallback to `input_suspend` / `xm_power`) plus configurable charge wattage / current caps.
 - **Thermal & Performance Control Plane:**
   - Drives stock Xiaomi `mi_thermald` (`/sys/class/thermal/thermal_message/sconfig`), WALT `sched_boost`, and `power_save/powersave_mode`.

@@ -556,7 +556,7 @@ class GameSidebar(
                                             com.ireddragonicy.gamespace.root.FrameworkCompat
                                                 .createBackgroundBlurDrawable(v)?.let { drawable ->
                                                 drawable.setBlurRadius(radius)
-                                                drawable.setCornerRadius(with(density) { 12.dp.toPx() })
+                                                drawable.setCornerRadius(with(density) { 28.dp.toPx() })
                                                 v.background = drawable
                                             }
                                         } catch (e: Exception) {

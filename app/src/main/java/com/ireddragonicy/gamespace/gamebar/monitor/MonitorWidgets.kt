@@ -131,13 +131,16 @@ fun ClassicalMonitorWidget(telemetry: MonitorTelemetry, fps: FpsInteractor, sett
     val batPct by telemetry.batteryPct.collectAsState()
     val bTemp by telemetry.batteryTemp.collectAsState()
 
+    val surfaceBg = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.opacity)
+    val borderColor = androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant.copy(alpha = (settings.opacity * 0.7f).coerceIn(0.15f, 0.7f))
+
     Row(
         modifier = Modifier
-            .background(MonBg.copy(alpha = settings.opacity), RoundedCornerShape(8.dp))
-            .border(1.dp, MonBorder.copy(alpha = settings.opacity), RoundedCornerShape(8.dp))
+            .background(surfaceBg, RoundedCornerShape(18.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
             .clickable { expanded = !expanded }
-            .padding(4.dp), // A very slight edge padding to not clip the background bounds
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!expanded) {
@@ -175,20 +178,18 @@ fun ClassicalMonitorWidget(telemetry: MonitorTelemetry, fps: FpsInteractor, sett
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 DataTextRow("#CPU", "%.1f°C".format(cTemp))
                 
-                DataTextRow("#0~1", "${f0}MHz")
+                DataTextRow("#0~2", "${f0}MHz")
                 CoreRow(coreUsages.getOrElse(0) { 0f }, coreFreqs.getOrElse(0) { 0 })
                 CoreRow(coreUsages.getOrElse(1) { 0f }, coreFreqs.getOrElse(1) { 0 })
-                
-                DataTextRow("#2~4", "${f1}MHz")
                 CoreRow(coreUsages.getOrElse(2) { 0f }, coreFreqs.getOrElse(2) { 0 })
+                
+                DataTextRow("#3~6", "${f1}MHz")
                 CoreRow(coreUsages.getOrElse(3) { 0f }, coreFreqs.getOrElse(3) { 0 })
                 CoreRow(coreUsages.getOrElse(4) { 0f }, coreFreqs.getOrElse(4) { 0 })
-                
-                DataTextRow("#5~6", "${f2}MHz")
                 CoreRow(coreUsages.getOrElse(5) { 0f }, coreFreqs.getOrElse(5) { 0 })
                 CoreRow(coreUsages.getOrElse(6) { 0f }, coreFreqs.getOrElse(6) { 0 })
                 
-                DataTextRow("#7~7", "${f3}MHz")
+                DataTextRow("#7", "${f2.takeIf { it > 0 } ?: f3}MHz")
                 CoreRow(coreUsages.getOrElse(7) { 0f }, coreFreqs.getOrElse(7) { 0 })
                 
                 DataTextRow("#FPS", "%.1f".format(fpsVal))
@@ -204,38 +205,39 @@ fun MiniMonitorWidget(telemetry: MonitorTelemetry, settings: MonitorSettings) {
     val gpuF by telemetry.gpuFreq.collectAsState()
     val ramGb by telemetry.ramUsedGb.collectAsState()
     val pwr by telemetry.powerWatt.collectAsState()
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
 
     Row(
         modifier = Modifier
-            .background(MonBg.copy(alpha = settings.opacity), RoundedCornerShape(12.dp))
-            .border(1.dp, MonBorder.copy(alpha = settings.opacity), RoundedCornerShape(12.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .background(scheme.surfaceContainerHigh.copy(alpha = settings.opacity), RoundedCornerShape(50))
+            .border(1.dp, scheme.outlineVariant.copy(alpha = (settings.opacity * 0.7f).coerceIn(0.15f, 0.7f)), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // CPU Freq
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("CPU", color = MonCyan, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            Text("CPU", color = scheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(4.dp))
-            Text(cpuF.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("$cpuF", color = scheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
         }
         // GPU Freq
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("GPU", color = MonYellow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            Text("GPU", color = scheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(4.dp))
-            Text(gpuF.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("$gpuF", color = scheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
         }
         // RAM GB
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_memory), null, tint = MonGreen, modifier = Modifier.size(12.dp))
+            Icon(painterResource(R.drawable.ic_memory), null, tint = scheme.secondary, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text("%.1fGB".format(ramGb), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("%.1fGB".format(ramGb), color = scheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
         }
         // Power Watt
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_bolt), null, tint = MonRed, modifier = Modifier.size(12.dp))
+            Icon(painterResource(R.drawable.ic_bolt), null, tint = scheme.error, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text("%.2fW".format(pwr), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("%.2fW".format(pwr), color = scheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -243,28 +245,29 @@ fun MiniMonitorWidget(telemetry: MonitorTelemetry, settings: MonitorSettings) {
 @Composable
 fun ProcessesMonitorWidget(telemetry: MonitorTelemetry, settings: MonitorSettings) {
     val processes by telemetry.topProcesses.collectAsState()
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
-            .width(200.dp)
-            .background(MonBg.copy(alpha = settings.opacity), RoundedCornerShape(12.dp))
-            .border(1.dp, MonBorder.copy(alpha = settings.opacity), RoundedCornerShape(12.dp))
+            .width(204.dp)
+            .background(scheme.surfaceContainerHigh.copy(alpha = settings.opacity), RoundedCornerShape(20.dp))
+            .border(1.dp, scheme.outlineVariant.copy(alpha = (settings.opacity * 0.7f).coerceIn(0.15f, 0.7f)), RoundedCornerShape(20.dp))
             .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_memory), null, tint = Color.Gray, modifier = Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_memory), null, tint = scheme.primary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Processes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Processes", color = scheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
         
         if (processes.isEmpty()) {
-            Text("Loading...", color = Color.Gray, fontSize = 10.sp)
+            Text("Loading...", color = scheme.onSurfaceVariant, fontSize = 10.sp)
         } else {
             processes.forEach { proc ->
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(proc.name.take(15), color = Color.White, fontSize = 11.sp, maxLines = 1)
-                    Text("%.1f%%".format(proc.usagePercent), color = MonGreen, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(proc.name.take(15), color = scheme.onSurface, fontSize = 11.sp, maxLines = 1)
+                    Text("%.1f%%".format(proc.usagePercent), color = scheme.primary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -276,16 +279,18 @@ fun TempMonitorWidget(telemetry: MonitorTelemetry, settings: MonitorSettings) {
     val cTemp by telemetry.cpuTemp.collectAsState()
     val gTemp by telemetry.gpuTemp.collectAsState()
     val bTemp by telemetry.batteryTemp.collectAsState()
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
-            .background(MonBg.copy(alpha = settings.opacity), RoundedCornerShape(8.dp))
-            .border(1.dp, MonBorder.copy(alpha = settings.opacity), RoundedCornerShape(8.dp))
-            .padding(6.dp),
+            .background(scheme.surfaceContainerHigh.copy(alpha = settings.opacity), RoundedCornerShape(16.dp))
+            .border(1.dp, scheme.outlineVariant.copy(alpha = (settings.opacity * 0.7f).coerceIn(0.15f, 0.7f)), RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        DataTextRow("# BAT", "%.1f°C".format(bTemp))
-        DataTextRow("# CPU", "%.1f°C".format(cTemp))
-        DataTextRow("# GPU", "%.1f°C".format(gTemp))
+        DataTextRow("BAT", "%.1f°C".format(bTemp))
+        DataTextRow("CPU", "%.1f°C".format(cTemp))
+        DataTextRow("GPU", "%.1f°C".format(gTemp))
     }
 }
 

@@ -133,6 +133,36 @@ fun TileEditPanel(
             .toMutableStateList()
     }
 
+    val saveAll = {
+        tileRepository.updateQuickToggles(quickToggleList.map { it.id })
+        tileRepository.updateTileSelection(toolTileList.map { it.id })
+    }
+
+    val removeFromQuick: (DragTileData) -> Unit = { tile ->
+        if (quickToggleList.remove(tile)) {
+            if (availableList.none { it.id == tile.id }) {
+                availableList.add(0, tile.copy(sourceZone = DragZone.None))
+            }
+            saveAll()
+        }
+    }
+
+    val removeFromTool: (DragTileData) -> Unit = { tile ->
+        if (toolTileList.remove(tile)) {
+            if (availableList.none { it.id == tile.id }) {
+                availableList.add(0, tile.copy(sourceZone = DragZone.None))
+            }
+            saveAll()
+        }
+    }
+
+    val addFromAvailable: (DragTileData) -> Unit = { tile ->
+        if (availableList.remove(tile)) {
+            toolTileList.add(tile.copy(sourceZone = DragZone.Tool))
+            saveAll()
+        }
+    }
+
     val dragDropState = remember {
         UnifiedDragDropState { sourceId, targetZone, targetIndex ->
             val sourceInQuick = quickToggleList.firstOrNull { it.id == sourceId }
@@ -152,9 +182,7 @@ fun TileEditPanel(
                 availableList.add(targetIndex.coerceIn(0, availableList.size), tile.copy(sourceZone = DragZone.None))
             }
 
-            // Auto-save on drop
-            tileRepository.updateQuickToggles(quickToggleList.map { it.id })
-            tileRepository.updateTileSelection(toolTileList.map { it.id })
+            saveAll()
         }
     }
 
@@ -162,15 +190,16 @@ fun TileEditPanel(
     val localMaxHeight = (LocalConfiguration.current.screenHeightDp - 64).dp
     var selectedTab by remember { mutableStateOf(SettingsTab.GENERAL) }
     val accent = LocalPanelAccent.current
+    val scheme = MaterialTheme.colorScheme
 
     Box(modifier = Modifier.fillMaxWidth().onGloballyPositioned { boxWindowPosition = it.positionInWindow() }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = localMaxHeight)
-                .padding(top = 4.dp, start = 12.dp, end = 12.dp, bottom = 12.dp)
+                .padding(top = 6.dp, start = 12.dp, end = 12.dp, bottom = 12.dp)
         ) {
-            // Header with back + title
+            // PixelOS-style header with back, title, and Reset button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -181,19 +210,49 @@ fun TileEditPanel(
                     tint = PanelTheme.TextPrimary,
                     modifier = Modifier
                         .size(24.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onClose),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "SETTINGS",
-                    color = accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp,
+                    text = "Settings",
+                    color = PanelTheme.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
+                if (selectedTab == SettingsTab.GENERAL) {
+                    Text(
+                        text = "Reset",
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.14f))
+                            .clickable {
+                                tileRepository.resetTilesToDefaults()
+                                quickToggleList.clear()
+                                quickToggleList.addAll(
+                                    tileRepository.quickToggles.map { DragTileData(it.id, it.label, it.icon, DragZone.Quick) }
+                                )
+                                toolTileList.clear()
+                                toolTileList.addAll(
+                                    tileRepository.toolTiles.map { DragTileData(it.id, it.label, it.icon, DragZone.Tool) }
+                                )
+                                availableList.clear()
+                                val assigned = quickToggleList.map { it.id }.toSet() + toolTileList.map { it.id }.toSet()
+                                availableList.addAll(
+                                    allTiles.filter { it.id !in assigned }
+                                        .map { DragTileData(it.id, it.label, it.icon, DragZone.None) }
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
             
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             SettingsTabRow(
                 selected = selectedTab,
@@ -201,7 +260,7 @@ fun TileEditPanel(
                 onSelect = { selectedTab = it },
             )
             
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             when (selectedTab) {
                 SettingsTab.GENERAL -> {
@@ -212,33 +271,32 @@ fun TileEditPanel(
                             .verticalScroll(rememberScrollState())
                     ) {
 
-                Spacer(modifier = Modifier.height(8.dp))
-
                 // ── Panel Options ──
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(LocalPanelAccent.current.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                        .padding(12.dp)
+                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                        .padding(14.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.panel_options), 
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PanelTheme.TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     
                     // Theme Color Selection
                     Text(
                         text = stringResource(R.string.panel_color_title),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        color = PanelTheme.TextDim,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                     
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).horizontalScroll(rememberScrollState())
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState())
                     ) {
                         // 0 = Material You
                         val isMSelected = tileRepository.panelColorMode.intValue == 0
@@ -246,16 +304,16 @@ fun TileEditPanel(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(scheme.primary)
                                 .border(
                                     width = if (isMSelected) 2.dp else 0.dp,
-                                    color = if (isMSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                    color = if (isMSelected) Color.White else Color.Transparent,
                                     shape = CircleShape
                                 )
                                 .clickable { tileRepository.setPanelColorMode(0) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("M", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("M", color = scheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         
                         // 1-8 = Presets
@@ -269,15 +327,13 @@ fun TileEditPanel(
                                     .background(color)
                                     .border(
                                         width = if (isSelected) 2.dp else 0.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                        color = if (isSelected) Color.White else Color.Transparent,
                                         shape = CircleShape
                                     )
                                     .clickable { tileRepository.setPanelColorMode(modeValue) }
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
 
                     SettingToggleRow(
                         title = stringResource(R.string.brightness_slider),
@@ -299,10 +355,10 @@ fun TileEditPanel(
 
                     if (tileRepository.isBlurEnabled.value) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Radius", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                            Text("Radius", color = PanelTheme.TextDim, fontSize = 13.sp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Slider(
                                 value = tileRepository.blurRadius.value.toFloat(),
@@ -311,20 +367,26 @@ fun TileEditPanel(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("${tileRepository.blurRadius.value}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            Text("${tileRepository.blurRadius.value}", color = PanelTheme.TextDim, fontSize = 12.sp)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // ═══════════════════════════════════════════════════════
-                // ZONE 1: Quick Toggles (horizontal pill chips)
+                // ZONE 1: Quick Toggles (tap to remove, hold & drag to reorder)
                 // ═══════════════════════════════════════════════════════
                 Text(
                     stringResource(R.string.quick_toggles_section),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Tap a tile to remove · hold & drag to reorder",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PanelTheme.TextDim,
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -332,11 +394,12 @@ fun TileEditPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { dragDropState.quickZoneRect = it.boundsInWindow() }
                         .background(
-                            LocalPanelAccent.current.copy(alpha = 0.05f),
-                            RoundedCornerShape(12.dp)
+                            scheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                            RoundedCornerShape(18.dp)
                         )
-                        .padding(8.dp)
+                        .padding(10.dp)
                 ) {
                     if (quickToggleList.isEmpty()) {
                         Box(
@@ -348,14 +411,14 @@ fun TileEditPanel(
                             Text(
                                 stringResource(R.string.no_quick_toggles),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = PanelTheme.TextDim,
                             )
                         }
                     } else {
                         DraggableGrid(
-                            columns = 4,
-                            horizontalSpacing = 6,
-                            verticalSpacing = 6,
+                            columns = 2,
+                            horizontalSpacing = 8,
+                            verticalSpacing = 8,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             quickToggleList.forEachIndexed { index, tile ->
@@ -382,28 +445,16 @@ fun TileEditPanel(
                                                 zone = DragZone.Quick,
                                                 dragDropState = dragDropState
                                             )
-                                            .clip(RoundedCornerShape(50)) // Pill shape
-                                            .background(LocalPanelAccent.current) 
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                removeFromQuick(tile)
+                                            }
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp).height(20.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = tile.icon),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                                tint = Color.White,
-                                            )
-                                            Text(
-                                                text = tile.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                        EditorGameTile(
+                                            label = tile.label,
+                                            icon = tile.icon,
+                                            isAdded = true,
+                                        )
                                     }
                                 }
                             }
@@ -411,15 +462,21 @@ fun TileEditPanel(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // ═══════════════════════════════════════════════════════
-                // ZONE 2: Tool Grid (4-column paged tiles)
+                // ZONE 2: Tool Grid (tap to remove, hold & drag to reorder)
                 // ═══════════════════════════════════════════════════════
                 Text(
                     stringResource(R.string.tool_grid_section),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Tap a tile to remove · hold & drag to move",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PanelTheme.TextDim,
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -427,33 +484,33 @@ fun TileEditPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { dragDropState.toolZoneRect = it.boundsInWindow() }
                         .background(
-                            LocalPanelAccent.current.copy(alpha = 0.05f),
-                            RoundedCornerShape(12.dp)
+                            scheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                            RoundedCornerShape(18.dp)
                         )
-                        .padding(8.dp),
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (toolTileList.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(80.dp),
+                                .height(64.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 stringResource(R.string.no_tool_tiles),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = PanelTheme.TextDim,
                             )
                         }
                     } else {
                         DraggableGrid(
-                            columns = 4,
+                            columns = 2,
                             horizontalSpacing = 8,
                             verticalSpacing = 8,
-                            pageBreakRows = 2,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             toolTileList.forEachIndexed { idx, tile ->
                                 val globalIndex = idx
@@ -481,29 +538,38 @@ fun TileEditPanel(
                                                 zone = DragZone.Tool,
                                                 dragDropState = dragDropState
                                             )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                removeFromTool(tile)
+                                            }
                                     ) {
                                         EditorGameTile(
                                             label = tile.label,
                                             icon = tile.icon,
-                                            isAdded = true
+                                            isAdded = true,
                                         )
-                                        }
                                     }
                                 }
                             }
                         }
-
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // ═══════════════════════════════════════════════════════
-                // ZONE 3: Available Tiles (not assigned)
+                // ZONE 3: Available Tiles (tap to add back)
                 // ═══════════════════════════════════════════════════════
                 Text(
                     stringResource(R.string.available_tiles),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Tap a tile to add to Tool Grid",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PanelTheme.TextDim,
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -511,25 +577,30 @@ fun TileEditPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { dragDropState.availableZoneRect = it.boundsInWindow() },
+                        .onGloballyPositioned { dragDropState.availableZoneRect = it.boundsInWindow() }
+                        .background(
+                            scheme.surfaceContainer.copy(alpha = 0.45f),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (availableList.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(80.dp),
+                                .height(64.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 stringResource(R.string.all_tiles_added),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PanelTheme.TextDim,
                             )
                         }
                     } else {
                         DraggableGrid(
-                            columns = 4,
+                            columns = 2,
                             horizontalSpacing = 8,
                             verticalSpacing = 8,
                             modifier = Modifier.fillMaxWidth()
@@ -559,18 +630,22 @@ fun TileEditPanel(
                                                 zone = DragZone.None,
                                                 dragDropState = dragDropState
                                             )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                addFromAvailable(tile)
+                                            }
                                     ) {
                                         EditorGameTile(
                                             label = tile.label,
                                             icon = tile.icon,
-                                            isAdded = false
+                                            isAdded = false,
                                         )
                                     }
                                 }
                             }
                         }
-                        }
                     }
+                }
                 } // End scrollable column
                 } // End GENERAL
                 SettingsTab.MONITORS -> {
@@ -585,12 +660,13 @@ fun TileEditPanel(
             val offset = dragDropState.dragPosition - dragDropState.grabOffset - boxWindowPosition
             Box(
                 modifier = Modifier
+                    .width(156.dp)
                     .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
                     .zIndex(100f)
                     .graphicsLayer {
-                        scaleX = 1.1f
-                        scaleY = 1.1f
-                        shadowElevation = 16.dp.toPx()
+                        scaleX = 1.06f
+                        scaleY = 1.06f
+                        shadowElevation = 12.dp.toPx()
                     }
             ) {
                 EditorGameTile(
@@ -610,35 +686,42 @@ fun EditorGameTile(
     icon: Int,
     isAdded: Boolean
 ) {
-    val bgColor = if (isAdded) LocalPanelAccent.current else LocalPanelAccent.current.copy(alpha = 0.2f)
-    val fgColor = if (isAdded) Color.Black else PanelTextSecondary
+    val scheme = MaterialTheme.colorScheme
+    val bgColor = if (isAdded) LocalPanelAccent.current else scheme.surfaceContainerHighest.copy(alpha = 0.85f)
+    val fgColor = if (isAdded) scheme.onPrimary else PanelTheme.TextPrimary
     
     Box(
         modifier = Modifier
-            .height(28.dp)
+            .fillMaxWidth()
+            .height(34.dp)
             .clip(RoundedCornerShape(50))
             .background(bgColor)
     ) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 0.dp, bottom = 0.dp).fillMaxHeight(),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = label,
                 tint = fgColor,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
-            Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = label,
                 color = fgColor,
-                fontSize = 8.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                lineHeight = 9.sp,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (isAdded) Icons.Rounded.Close else Icons.Rounded.Add,
+                contentDescription = if (isAdded) "Remove" else "Add",
+                tint = fgColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(14.dp),
             )
         }
     }
@@ -653,15 +736,39 @@ fun MonitorsTab(tileRepository: TileRepository) {
         }
         return
     }
+    val scheme = MaterialTheme.colorScheme
+    val refreshOverlays = { tileRepository.monitorOverlayManager?.updateWindowParams() }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
     ) {
-        Text("CLASSICAL MONITOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        Column(modifier = Modifier.background(LocalPanelAccent.current.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Text("Active Overlays", style = MaterialTheme.typography.labelMedium, color = LocalPanelAccent.current, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Column(modifier = Modifier.background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            SettingToggleRow("Classical Monitor", settings.isClassicalMonitorEnabled) {
+                settings.isClassicalMonitorEnabled = it; refreshOverlays()
+            }
+            SettingToggleRow("Mini Pill Monitor", settings.isMiniMonitorEnabled) {
+                settings.isMiniMonitorEnabled = it; refreshOverlays()
+            }
+            SettingToggleRow("Temperature Monitor", settings.isTempMonitorEnabled) {
+                settings.isTempMonitorEnabled = it; refreshOverlays()
+            }
+            SettingToggleRow("Processes Monitor", settings.isProcessesMonitorEnabled) {
+                settings.isProcessesMonitorEnabled = it; refreshOverlays()
+            }
+            SettingToggleRow("Lock Position (Touch-Through)", settings.isPinned) {
+                settings.isPinned = it; refreshOverlays()
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Text("Classical Monitor Fields", style = MaterialTheme.typography.labelMedium, color = LocalPanelAccent.current, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Column(modifier = Modifier.background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
             SettingToggleRow("Show CPU", settings.classicalShowCpu, onCheckedChange = { settings.classicalShowCpu = it })
             SettingToggleRow("Show GPU", settings.classicalShowGpu, onCheckedChange = { settings.classicalShowGpu = it })
             SettingToggleRow("Show RAM", settings.classicalShowRam, onCheckedChange = { settings.classicalShowRam = it })
@@ -669,22 +776,22 @@ fun MonitorsTab(tileRepository: TileRepository) {
             SettingToggleRow("Show Temperature & Power", settings.classicalShowTemp, onCheckedChange = { settings.classicalShowTemp = it })
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         
-        Text("MINI MONITOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        Column(modifier = Modifier.background(LocalPanelAccent.current.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Text("Mini Monitor Fields", style = MaterialTheme.typography.labelMedium, color = LocalPanelAccent.current, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Column(modifier = Modifier.background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
             SettingToggleRow("Show CPU", settings.miniShowCpu, onCheckedChange = { settings.miniShowCpu = it })
             SettingToggleRow("Show GPU", settings.miniShowGpu, onCheckedChange = { settings.miniShowGpu = it })
             SettingToggleRow("Show Battery/FPS", settings.miniShowFps, onCheckedChange = { settings.miniShowFps = it })
             SettingToggleRow("Show Temperature", settings.miniShowRam, onCheckedChange = { settings.miniShowRam = it })
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         
-        Text("TEMPERATURE MONITOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        Column(modifier = Modifier.background(LocalPanelAccent.current.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Text("Temperature Monitor Fields", style = MaterialTheme.typography.labelMedium, color = LocalPanelAccent.current, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Column(modifier = Modifier.background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
             SettingToggleRow("Show CPU Temperature", settings.tempShowCpu, onCheckedChange = { settings.tempShowCpu = it })
             SettingToggleRow("Show GPU Temperature", settings.tempShowGpu, onCheckedChange = { settings.tempShowGpu = it })
             SettingToggleRow("Show Battery Temperature", settings.tempShowBattery, onCheckedChange = { settings.tempShowBattery = it })

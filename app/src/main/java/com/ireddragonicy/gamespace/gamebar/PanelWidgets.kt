@@ -57,59 +57,29 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Neon chrome overlay: edge stroke + soft glow + top accent rail and corner
- * blade details. Draw ABOVE the content box (borders only touch edges).
+ * PixelOS / Material You subtle rounded hairline border drawn cleanly over
+ * the translucent overlay surface (replaces legacy ROG neon blades).
  */
 @Composable
 fun PanelChromeOverlay(accent: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val big = minOf(18.dp.toPx(), size.minDimension / 4f)
-        val small = minOf(7.dp.toPx(), size.minDimension / 8f)
+        val strokePx = 1.dp.toPx()
+        val half = strokePx / 2f
+        val cornerPx = minOf(28.dp.toPx(), size.minDimension / 2f)
+        val corner = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx)
 
-        fun edgePath(inset: Float) = Path().apply {
-            moveTo(small + inset, inset)
-            lineTo(w - big, inset)
-            lineTo(w - inset, big)
-            lineTo(w - inset, h - small - inset)
-            lineTo(w - small - inset, h - inset)
-            lineTo(big, h - inset)
-            lineTo(inset, h - big)
-            lineTo(inset, small + inset)
-            close()
-        }
-
-        // Outer glow (two cheap strokes, no blur shader)
-        drawPath(edgePath(0f), accent.copy(alpha = 0.10f), style = Stroke(width = 7f))
-        drawPath(edgePath(0f), accent.copy(alpha = 0.22f), style = Stroke(width = 3.5f))
-        // Crisp edge
-        drawPath(edgePath(1f), accent.copy(alpha = 0.65f), style = Stroke(width = 1.6f))
-
-        // Top accent rail — the "energized" line under the chamfer
-        drawLine(
-            brush = Brush.horizontalGradient(
-                listOf(accent.copy(alpha = 0.0f), accent, accent.copy(alpha = 0.0f))
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.10f),
+                    accent.copy(alpha = 0.16f),
+                )
             ),
-            start = Offset(w * 0.12f, 2.5f),
-            end = Offset(w * 0.62f, 2.5f),
-            strokeWidth = 2.5f,
-        )
-
-        // Corner blades (bottom-start chamfer detail)
-        drawLine(
-            color = accent.copy(alpha = 0.85f),
-            start = Offset(4f, h - big + 6f),
-            end = Offset(big - 6f, h - 4f),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = accent.copy(alpha = 0.35f),
-            start = Offset(12f, h - big + 12f),
-            end = Offset(big, h - 12f),
-            strokeWidth = 2f,
-            cap = StrokeCap.Round,
+            topLeft = Offset(half, half),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = corner,
+            style = Stroke(width = strokePx),
         )
     }
 }

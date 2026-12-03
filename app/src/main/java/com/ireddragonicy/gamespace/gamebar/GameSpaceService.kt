@@ -75,6 +75,23 @@ class GameSpaceService : Service() {
     @Volatile private var activeGamePackage: String? = null
     @Volatile private var lastObservedPackage: String? = null
     @Volatile private var hwOverlaysDisabledByUs = false
+    @Volatile private var screenInteractive = true
+
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenInteractive = false
+                    monitorJob?.cancel()
+                    monitorJob = null
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    screenInteractive = true
+                    startForegroundPolling()
+                }
+            }
+        }
+    }
 
     private val ignoredTransientPackages = setOf(
         "com.ireddragonicy.gamespace",
@@ -88,10 +105,22 @@ class GameSpaceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.i(TAG, "GameSpaceService starting (Magisk/sheng monitor)")
+        Log.i(TAG, "GameSpaceService starting (sheng monitor)")
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        screenInteractive = pm?.isInteractive != false
+        runCatching {
+            val filter = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        }
         startAsForeground()
         registerProcessObserver()
-        startForegroundPolling()
+        if (screenInteractive) {
+            startForegroundPolling()
+        }
         setBackgroundPriority()
     }
 
@@ -111,6 +140,7 @@ class GameSpaceService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
         monitorJob?.cancel()
         serviceScope.cancel()
         if (hwOverlaysDisabledByUs) {
@@ -176,12 +206,14 @@ class GameSpaceService : Service() {
     }
 
     private fun startForegroundPolling() {
+        if (!screenInteractive) return
         monitorJob?.cancel()
         monitorJob = serviceScope.launch {
-            while (isActive) {
+            while (isActive && screenInteractive) {
                 runCatching { checkForegroundNow() }
                     .onFailure { Log.w(TAG, "Foreground check error: ${it.message}") }
-                delay(POLL_INTERVAL_MS)
+                val interval = if (activeGamePackage != null) ACTIVE_POLL_INTERVAL_MS else IDLE_POLL_INTERVAL_MS
+                delay(interval)
             }
         }
     }
@@ -334,7 +366,8 @@ class GameSpaceService : Service() {
     companion object {
         private const val CHANNEL_ID = "gamespace_monitor"
         private const val NOTIF_ID = 4101
-        private const val POLL_INTERVAL_MS = 1500L
+        private const val ACTIVE_POLL_INTERVAL_MS = 1500L
+        private const val IDLE_POLL_INTERVAL_MS = 2500L
         private val RESUMED_PKG_REGEX = Regex("""\s([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)/""")
     }
 }

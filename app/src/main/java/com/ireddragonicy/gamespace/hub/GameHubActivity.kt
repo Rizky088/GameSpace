@@ -70,8 +70,9 @@ class GameHubActivity : ComponentActivity() {
             startForegroundService(Intent(this, com.ireddragonicy.gamespace.gamebar.GameSpaceService::class.java))
         }
         setContent {
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
             MaterialExpressiveTheme(
-                colorScheme = dynamicDarkColorScheme(this),
+                colorScheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this),
                 motionScheme = MotionScheme.expressive(),
             ) {
                 GameHubScreen()
@@ -179,6 +180,10 @@ private fun GameHubScreen() {
                 }
             }
             item { Text("Game Library", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp)) }
+            val removeGame: (String) -> Unit = { pkg ->
+                systemSettings.userGames = systemSettings.userGames.filterNot { it.packageName == pkg }
+                refreshKey++
+            }
             if (games.isEmpty()) {
                 item { EmptyLibraryCard() }
             } else if (carouselMode) {
@@ -193,6 +198,7 @@ private fun GameHubScreen() {
                                 perfTuner = perfTuner,
                                 onChanged = { refreshKey++ },
                                 onOpenSettings = { openPerAppSettings(game.packageName) },
+                                onRemove = { removeGame(game.packageName) },
                                 refreshKey = refreshKey,
                             )
                         }
@@ -208,6 +214,7 @@ private fun GameHubScreen() {
                                     perfTuner = perfTuner,
                                     onChanged = { refreshKey++ },
                                     onOpenSettings = { openPerAppSettings(game.packageName) },
+                                    onRemove = { removeGame(game.packageName) },
                                     refreshKey = refreshKey,
                                 )
                             }
@@ -222,6 +229,7 @@ private fun GameHubScreen() {
                         perfTuner = perfTuner,
                         onChanged = { refreshKey++ },
                         onOpenSettings = { openPerAppSettings(game.packageName) },
+                        onRemove = { removeGame(game.packageName) },
                         refreshKey = refreshKey,
                     )
                 }
@@ -263,6 +271,7 @@ private fun GameHeroCard(
     perfTuner: PerfTuner,
     onChanged: () -> Unit,
     onOpenSettings: () -> Unit,
+    onRemove: () -> Unit,
     refreshKey: Int,
 ) {
     val context = LocalContext.current
@@ -284,6 +293,15 @@ private fun GameHeroCard(
                 FilledTonalIconButton(onClick = { tunerOpen = !tunerOpen }) { Icon(painterResource(R.drawable.materialsymbols_ic_tune_rounded_filled), "Perf tuner") }
                 FilledTonalIconButton(onClick = onOpenSettings) {
                     Icon(painterResource(R.drawable.materialsymbols_ic_settings_rounded_filled), "Settings")
+                }
+                FilledTonalIconButton(
+                    onClick = onRemove,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                ) {
+                    Icon(painterResource(R.drawable.materialsymbols_ic_close_rounded_filled), "Remove game")
                 }
             }
             AnimatedVisibility(visible = tunerOpen) {
@@ -343,6 +361,7 @@ private fun GameLibraryCard(
     perfTuner: PerfTuner,
     onChanged: () -> Unit,
     onOpenSettings: () -> Unit,
+    onRemove: () -> Unit,
     refreshKey: Int,
 ) {
     val context = LocalContext.current
@@ -379,8 +398,6 @@ private fun GameLibraryCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                // FIX: buka per-app settings FOR RESULT (lewat callback launcher),
-                // bukan startActivity() biasa — supaya Hub tahu saat kita kembali.
                 Box(
                     modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
                     contentAlignment = Alignment.Center
@@ -389,6 +406,16 @@ private fun GameLibraryCard(
                         painterResource(R.drawable.materialsymbols_ic_settings_rounded_filled), "Settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.materialsymbols_ic_close_rounded_filled), "Remove game",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
                 Box(

@@ -146,7 +146,7 @@ class UnifiedDragDropState(
         val tz = targetZone
         val ti = targetIndex
 
-        if (tile != null && tz != DragZone.None && ti != null) {
+        if (tile != null && ti != null) {
             onDropAction(tile.id, tz, ti)
         }
 

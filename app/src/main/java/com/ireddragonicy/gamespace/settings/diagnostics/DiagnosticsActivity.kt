@@ -542,6 +542,20 @@ private fun collectReport(context: Context): DiagReport {
     val profile = DeviceProfiles.get(context)
 
     val rootOk = com.ireddragonicy.gamespace.root.RootShell.isRootAvailable
+    val rootDetail = if (rootOk) {
+        val ver = com.ireddragonicy.gamespace.root.RootShell.exec(
+            "${com.ireddragonicy.gamespace.root.RootShell.suBinary} -v 2>/dev/null"
+        )?.trim().orEmpty()
+        when {
+            ver.contains("KernelSU", ignoreCase = true) -> "KernelSU Next"
+            ver.contains("MAGISK", ignoreCase = true) -> "Magisk"
+            ver.contains("APatch", ignoreCase = true) -> "APatch"
+            ver.isNotEmpty() -> ver.take(24)
+            else -> "OK"
+        }
+    } else {
+        "DENIED"
+    }
     val monitorOk = runCatching {
         context.isServiceRunning(com.ireddragonicy.gamespace.gamebar.GameSpaceService::class.java)
     }.getOrDefault(false)
@@ -566,10 +580,10 @@ private fun collectReport(context: Context): DiagReport {
     val servicesOk = listOf(rootOk, monitorOk, axOk, touchOk, bypassOk).count { it }
     val servicesTotal = 5
 
-    val core = Sec("Core Services (Magisk Port)", Icons.Rounded.Dns).apply {
-        status("Magisk Root Shell", rootOk)
+    val core = Sec("Core Services", Icons.Rounded.Dns).apply {
+        status("Root Shell", rootOk, rootDetail)
         status("GameSpace Monitor Service", monitorOk, if (monitorOk) "RUNNING" else "STOPPED")
-        status("AxPlatformClient (Magisk)", axOk)
+        status("AxPlatformClient", axOk)
         status("Xiaomi Touch Control", touchOk, touchDetail)
         status("Bypass Charging Node", bypassOk, bypassNode?.substringAfterLast('/') ?: "NONE")
         info("SELinux", selinux)

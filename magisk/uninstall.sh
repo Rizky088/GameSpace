@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Uninstall cleanup for GameSpace Next Gen (sheng / Magisk)
+# Uninstall cleanup for GameSpace Next Gen (sheng / Magisk & KernelSU Next)
 
 # Safety restore: never leave bypass charging or powersave stuck ON
 for node in \
@@ -13,3 +13,14 @@ for node in \
 done
 
 rm -rf /data/adb/gamespace
+
+# Also uninstall the /data/app UPDATED_SYSTEM_APP mirror after boot completes
+(
+  TRIES=0
+  while [ "$(getprop sys.boot_completed)" != "1" ] && [ "$TRIES" -lt 60 ]; do
+    sleep 2
+    TRIES=$((TRIES + 1))
+  done
+  sleep 5
+  pm uninstall com.ireddragonicy.gamespace </dev/null >/dev/null 2>&1
+) &

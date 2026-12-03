@@ -310,6 +310,21 @@ class TileRepository @Inject constructor(
         saveTileOrder()
     }
 
+    /** Restore default Quick Toggles and Tool Grid selection */
+    fun resetTilesToDefaults() {
+        _quickToggleOrder.clear()
+        _quickToggleOrder.addAll(
+            defaultQuickToggleIds.filter { id -> defaultTiles.any { it.id == id } }
+        )
+        val qtSet = _quickToggleOrder.toSet()
+        _toolTileOrder.clear()
+        _toolTileOrder.addAll(
+            defaultTiles.map { it.id }.filter { it !in qtSet }
+        )
+        rebuildCombinedTiles()
+        saveTileOrder()
+    }
+
     /** Move a tile from tool grid to quick toggles */
     fun moveToQuickToggle(tileId: String) {
         _toolTileOrder.remove(tileId)

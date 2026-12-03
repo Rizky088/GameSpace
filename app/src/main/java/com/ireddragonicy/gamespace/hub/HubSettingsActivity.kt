@@ -42,8 +42,9 @@ class HubSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
             MaterialExpressiveTheme(
-                colorScheme = dynamicDarkColorScheme(this),
+                colorScheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this),
                 motionScheme = MotionScheme.expressive(),
             ) {
                 HubSettingsScreen(onBack = { finish() })

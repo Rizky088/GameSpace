@@ -110,26 +110,25 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
-// ── Game Panel Color System ──
-// Dark base colors (constant — work with all accent colors)
-internal val PanelBackground = Color(0xFF1A1A2E)
-internal val PanelSurface = Color(0xFF16162B)
-internal val PanelRed = Color(0xFFFF001F)        // Performance mode accent
-internal val PanelTextPrimary = Color.White.copy(alpha = 0.95f)
-internal val PanelTextSecondary = Color.White.copy(alpha = 0.50f)
-internal val PanelCardBg = Color(0xFF222244)
-internal val PanelBorder = Color.White.copy(alpha = 0.08f)
+// ── PixelOS / Material You Game Panel Color System ──
+internal val PanelBackground = Color(0xFF111318)
+internal val PanelSurface = Color(0xFF1A1C22)
+internal val PanelRed = Color(0xFFFF5449)        // Material 3 error/performance accent
+internal val PanelTextPrimary = Color(0xFFE3E2E6)
+internal val PanelTextSecondary = Color(0xFFC4C6D0)
+internal val PanelCardBg = Color(0xFF23262E)
+internal val PanelBorder = Color.White.copy(alpha = 0.10f)
 
-// Accent color presets (index 1-8, index 0 = Material You dynamic)
+// Accent color presets (index 1-8, index 0 = Material You dynamic — default)
 internal val ACCENT_PRESETS = arrayOf(
-    Color(0xFF3CEDFF),  // 1: Cyan (Classic Game Turbo)
-    Color(0xFF448AFF),  // 2: Electric Blue
-    Color(0xFF00E676),  // 3: Emerald Green
-    Color(0xFFFF6D00),  // 4: Sunset Orange
-    Color(0xFFB388FF),  // 5: Royal Purple
-    Color(0xFFFF1744),  // 6: Cherry Red
-    Color(0xFFFFD600),  // 7: Golden Yellow
-    Color(0xFFE0E0E0),  // 8: Arctic White
+    Color(0xFF8AB4F8),  // 1: Pixel Blue
+    Color(0xFF4DD0E1),  // 2: Aqua Cyan
+    Color(0xFF81C995),  // 3: Sage Green
+    Color(0xFFFFB74D),  // 4: Warm Amber
+    Color(0xFFD0BCFF),  // 5: Material Lavender
+    Color(0xFFF28B82),  // 6: Coral Red
+    Color(0xFFFDE293),  // 7: Soft Gold
+    Color(0xFFE2E2E6),  // 8: Neutral Light
 )
 
 // Legacy alias — used as fallback when Material You is unavailable
@@ -142,7 +141,7 @@ val LocalPanelAccent = compositionLocalOf { PanelCyan }
 @Composable
 fun rememberPanelAccent(panelColorMode: Int): Color {
     return if (panelColorMode == 0) {
-        // Material You — follow device wallpaper / system theme
+        // Material You — follow device wallpaper / system theme (PixelOS / AOSPA default)
         MaterialTheme.colorScheme.primary
     } else {
         // Preset (1-indexed into ACCENT_PRESETS)
@@ -151,55 +150,39 @@ fun rememberPanelAccent(panelColorMode: Int): Color {
 }
 
 /**
- * ROG-inspired design language for the game overlay — angular chamfered
- * silhouettes, deep translucent glass, neon edge glow and segmented gauge
- * rings (Armoury Crate / Game Genie aesthetic).
- *
- * Rendering budget: every widget here is a single Canvas draw pass — no
- * shadows, no RenderEffect, no offscreen layers — so the overlay stays
- * jank-free on top of a running game.
+ * PixelOS / AOSPA Material You Expressive design tokens for the game overlay —
+ * smooth rounded geometry, calm wallpaper-tinted tonal surfaces, and subtle
+ * outline hairlines matching Android 16/17 Quick Settings.
  */
 object PanelTheme {
-    val BaseDeep = Color(0xFF07090F) // panel bottom
-    val BaseDark = Color(0xFF10141D) // panel top
-    val TextPrimary = Color.White.copy(alpha = 0.95f)
-    val TextDim = Color.White.copy(alpha = 0.50f)
-    val Danger = Color(0xFFFF2A44)
-    val Warn = Color(0xFFFFA000)
+    val BaseDeep = Color(0xFF111318) // Material 3 surfaceContainerLowest
+    val BaseDark = Color(0xFF1A1C22) // Material 3 surfaceContainer
+    val TextPrimary = Color(0xFFE6E1E5)
+    val TextDim = Color(0xFFB8BCC6)
+    val Danger = Color(0xFFFF5449)
+    val Warn = Color(0xFFFFB74D)
 }
 
 /**
- * Signature ROG silhouette: aggressive chamfer on top-end & bottom-start,
- * tight chamfer on the remaining corners.
+ * PixelOS / Material You rounded container shape (replaces legacy ROG chamfer
+ * cuts across every panel, chart, tab, and tile while keeping call-site API stable).
  */
-fun chamferShape(bigCut: Dp = 18.dp, smallCut: Dp = 7.dp): Shape = object : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val b = with(density) { bigCut.toPx() }.coerceAtMost(size.minDimension / 4f)
-        val s = with(density) { smallCut.toPx() }.coerceAtMost(size.minDimension / 8f)
-        val path = Path().apply {
-            moveTo(s, 0f)
-            lineTo(size.width - b, 0f)
-            lineTo(size.width, b)
-            lineTo(size.width, size.height - s)
-            lineTo(size.width - s, size.height)
-            lineTo(b, size.height)
-            lineTo(0f, size.height - b)
-            lineTo(0f, s)
-            close()
-        }
-        return Outline.Generic(path)
+fun chamferShape(bigCut: Dp = 18.dp, smallCut: Dp = 7.dp): Shape {
+    val radius = when {
+        bigCut >= 16.dp -> 28.dp
+        bigCut >= 12.dp -> 24.dp
+        bigCut >= 10.dp -> 18.dp
+        bigCut >= 8.dp -> 14.dp
+        else -> 10.dp
     }
+    return RoundedCornerShape(radius)
 }
 
-/** Dark glass gradient used behind panel content. */
+/** Calm Material You tonal translucent backdrop for floating overlay panels. */
 fun glassBrush(accent: Color): Brush = Brush.verticalGradient(
     colors = listOf(
-        PanelTheme.BaseDark.copy(alpha = 0.86f).compositeOverAccent(accent, 0.05f),
-        PanelTheme.BaseDeep.copy(alpha = 0.94f),
+        PanelTheme.BaseDark.copy(alpha = 0.90f).compositeOverAccent(accent, 0.06f),
+        PanelTheme.BaseDeep.copy(alpha = 0.94f).compositeOverAccent(accent, 0.04f),
     )
 )
 

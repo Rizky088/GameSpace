@@ -368,7 +368,11 @@ fun VerticalAppSidebar(
                                 appInfo = app,
                                 modifier = Modifier.combinedClickable(
                                     onClick = {
-                                        if (!isEditing) {
+                                        if (isEditing) {
+                                            sidebarApps.removeAt(index)
+                                            onAppsChanged?.invoke(sidebarApps.map { it.packageName })
+                                            if (sidebarApps.isEmpty()) isEditing = false
+                                        } else {
                                             if (isBubbleMode) {
                                                 launchAppInBubbleMode(context, app.packageName)
                                             } else {
@@ -379,10 +383,32 @@ fun VerticalAppSidebar(
                                     onLongClick = { isEditing = !isEditing }
                                 )
                             )
+                            if (isEditing) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                        .clickable {
+                                            sidebarApps.removeAt(index)
+                                            onAppsChanged?.invoke(sidebarApps.map { it.packageName })
+                                            if (sidebarApps.isEmpty()) isEditing = false
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Remove app",
+                                        tint = MaterialTheme.colorScheme.onError,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 
-                // Add button with haptic + scale animation
+                // Add button
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -400,6 +426,28 @@ fun VerticalAppSidebar(
                         tint = LocalPanelAccent.current,
                         modifier = Modifier.size(18.dp),
                     )
+                }
+
+                // Edit / Done toggle button so removing sidebar apps is discoverable
+                if (sidebarApps.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isEditing) MaterialTheme.colorScheme.primaryContainer
+                                else Color.White.copy(alpha = 0.08f)
+                            )
+                            .clickable { isEditing = !isEditing },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (isEditing) Icons.Rounded.Close else Icons.Rounded.Edit,
+                            contentDescription = if (isEditing) "Done editing apps" else "Edit sidebar apps",
+                            tint = if (isEditing) MaterialTheme.colorScheme.onPrimaryContainer else PanelTheme.TextDim,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
                 } // End of scrollable column
             }

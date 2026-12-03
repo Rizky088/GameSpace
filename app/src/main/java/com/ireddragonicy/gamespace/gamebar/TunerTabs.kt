@@ -74,7 +74,7 @@ fun TunerTabRow(
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
-    val shape = remember { chamferShape(bigCut = 8.dp, smallCut = 3.dp) }
+    val shape = remember { RoundedCornerShape(50) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -85,26 +85,28 @@ fun TunerTabRow(
             val isSelected = tab == selected
             Row(
                 modifier = Modifier
-                    .height(28.dp)
+                    .height(30.dp)
                     .clip(shape)
-                    .background(if (isSelected) accent else Color.White.copy(alpha = 0.05f))
+                    .background(
+                        if (isSelected) accent
+                        else androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+                    )
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     painter = painterResource(tab.iconRes),
                     contentDescription = null,
-                    tint = if (isSelected) Color.Black else accent,
-                    modifier = Modifier.size(13.dp),
+                    tint = if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else accent,
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(tab.labelRes),
-                    color = if (isSelected) Color.Black else PanelTheme.TextDim,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
+                    color = if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else PanelTheme.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }

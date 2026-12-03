@@ -34,37 +34,39 @@ fun SettingsTabRow(
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
-    val shape = remember { chamferShape(bigCut = 8.dp, smallCut = 3.dp) }
+    val shape = remember { androidx.compose.foundation.shape.RoundedCornerShape(50) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SettingsTab.values().forEach { tab ->
             val isSelected = tab == selected
             Row(
                 modifier = Modifier
-                    .height(28.dp)
+                    .height(32.dp)
                     .clip(shape)
-                    .background(if (isSelected) accent else Color.White.copy(alpha = 0.05f))
+                    .background(
+                        if (isSelected) accent
+                        else androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+                    )
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     painter = painterResource(tab.iconRes),
                     contentDescription = null,
-                    tint = if (isSelected) Color.Black else accent,
-                    modifier = Modifier.size(13.dp),
+                    tint = if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else accent,
+                    modifier = Modifier.size(15.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = tab.label,
-                    color = if (isSelected) Color.Black else PanelTheme.TextDim,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
+                    text = tab.label.lowercase().replaceFirstChar { it.uppercase() },
+                    color = if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else PanelTheme.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }

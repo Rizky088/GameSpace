@@ -408,14 +408,14 @@ fun QuickToggleChip(
     val containerColor by animateColorAsState(
         targetValue = if (enabled && isRecordingTile) Color(0xFFFF1744)
         else if (enabled) LocalPanelAccent.current
-        else LocalPanelAccent.current.copy(alpha = 0.2f),
+        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
         animationSpec = tween(200),
         label = "chip_color"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (enabled) Color.White
-        else if (isRecordingTile) Color(0xFFFF1744).copy(alpha = 0.7f)
-        else PanelTextSecondary,
+        targetValue = if (enabled) MaterialTheme.colorScheme.onPrimary
+        else if (isRecordingTile) Color(0xFFFF5449).copy(alpha = 0.85f)
+        else PanelTheme.TextPrimary,
         animationSpec = tween(200),
         label = "chip_content"
     )
@@ -425,7 +425,7 @@ fun QuickToggleChip(
         label = "chip_scale"
     )
 
-    val chipShape = remember { chamferShape(bigCut = 9.dp, smallCut = 3.dp) }
+    val chipShape = remember { RoundedCornerShape(50) }
     Surface(
         modifier = modifier
             .graphicsLayer {
@@ -440,9 +440,9 @@ fun QuickToggleChip(
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
                 painter = painterResource(id = tile.icon),
@@ -476,14 +476,14 @@ fun SettingToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.bodyMedium,
+            color = PanelTheme.TextPrimary
         )
         val accent = LocalPanelAccent.current
         Switch(
@@ -500,20 +500,21 @@ fun SettingToggleRow(
 @Composable
 fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
     val isEnabled by tile.observeEnabled()
-    val bgColor = if (isEnabled) LocalPanelAccent.current else LocalPanelAccent.current.copy(alpha = 0.2f)
-    val fgColor = if (isEnabled) Color.Black else PanelTextSecondary
+    val scheme = MaterialTheme.colorScheme
+    val bgColor = if (isEnabled) LocalPanelAccent.current else scheme.surfaceContainerHigh.copy(alpha = 0.85f)
+    val fgColor = if (isEnabled) scheme.onPrimary else PanelTheme.TextPrimary
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.9f else 1f,
+        targetValue = if (isPressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "press_scale",
     )
 
-    // ROG blade tile: chamfered corners, icon + label side-by-side, compact
-    val tileShape = remember { chamferShape(bigCut = 8.dp, smallCut = 3.dp) }
+    // PixelOS Quick Settings tonal tile
+    val tileShape = remember { RoundedCornerShape(16.dp) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -522,14 +523,14 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .height(26.dp)
+            .height(30.dp)
             .clip(tileShape)
             .background(bgColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
             ) { tile.toggle() }
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 7.dp),
     ) {
         Icon(
             painter = painterResource(tile.icon),
@@ -537,14 +538,14 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
             tint = fgColor,
             modifier = Modifier.size(14.dp),
         )
-        Spacer(modifier = Modifier.width(3.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = tile.label,
             color = fgColor,
-            fontSize = 8.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            lineHeight = 9.sp,
+            lineHeight = 10.sp,
             overflow = TextOverflow.Ellipsis,
         )
     }
