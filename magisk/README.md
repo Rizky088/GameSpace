@@ -13,7 +13,7 @@ Packages GameSpace Next Gen as a privileged systemless module for **Magisk** and
 | `uninstall.sh` | Safety cleanup: restores bypass charging, powersave, and AFME/SGSR props to `0`, removes `/data/adb/gamespace`, and uninstalls the `/data/app` mirror cleanly after reboot |
 | `native/gamespace_touch.c` | ARM64 CLI ioctl bridge for `/dev/xiaomi-touch` (SM8550 kernel ABI: `0x40005403`, `0xC2085400`, 520-byte `xiaomi_touch_common_data`) |
 | `native/afme/` | Upstream [`IRedDragonICY/afme`](https://github.com/IRedDragonICY/afme) C++ GLES/EGL (`libAFME_layer.so`) and Vulkan (`libVkLayer_AFME.so`) frame-generation + MobFGSR + SGSR1 + AF + Color Filter layers with NDK compat headers |
-| `native/zygisk/` | Per-game opt-in Zygisk API v4 loader + root companion (`zygisk/arm64-v8a.so`) reading `/data/adb/gamespace/config.json`; unloads completely on all non-opted-in apps |
+| `native/zygisk/` | Per-game opt-in Zygisk API v4 loader + root companion (`zygisk/arm64-v8a.so`) reading `/data/adb/gamespace/config.json`, plus one-shot `Launcher3` Android 17 Bubble Bar bridge bootstrap |
 | `META-INF/com/google/android/` | Standard Magisk/KernelSU flashable ZIP bootstrap scripts |
 
 ## Runtime Staging (built by CI)
@@ -23,7 +23,7 @@ GitHub Actions compiles `gamespace_touch`, `libAFME_layer.so`, `libVkLayer_AFME.
 - `system/priv-app/GameSpace/GameSpace.apk`
 - `system/etc/permissions/privapp-permissions-com.ireddragonicy.gamespace.xml`
 - `bin/gamespace_touch` and `system/bin/gamespace_touch`
-- `system/lib64/afme/libAFME_layer.so` and `system/lib64/afme/libVkLayer_AFME.so`
+- `system_ext/lib64/afme/libAFME_layer.so` and `system_ext/lib64/afme/libVkLayer_AFME.so` (linker-permitted namespace path; auto-relocated on classic Magisk)
 - `zygisk/arm64-v8a.so`
 
 into `GameSpace-Sheng-Magisk-<version>.zip` (version read dynamically from `module.prop`).

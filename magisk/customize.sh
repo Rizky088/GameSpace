@@ -35,14 +35,21 @@ if [ -f "$MODPATH/system/bin/gamespace_touch" ]; then
   set_perm "$MODPATH/system/bin/gamespace_touch" 0 0 0755
 fi
 
-if [ -d "$MODPATH/system/lib64/afme" ]; then
-  set_perm_recursive "$MODPATH/system/lib64/afme" 0 0 0755 0644 u:object_r:system_lib_file:s0
-  ui_print "- Installed AFME/SGSR EGL & Vulkan layers (/system/lib64/afme)"
+if [ -d "$MODPATH/system_ext/lib64/afme" ]; then
+  if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
+    set_perm_recursive "$MODPATH/system_ext/lib64/afme" 0 0 0755 0644 u:object_r:system_lib_file:s0
+  else
+    mkdir -p "$MODPATH/system/system_ext/lib64"
+    mv "$MODPATH/system_ext/lib64/afme" "$MODPATH/system/system_ext/lib64/afme"
+    rm -rf "$MODPATH/system_ext"
+    set_perm_recursive "$MODPATH/system/system_ext/lib64/afme" 0 0 0755 0644 u:object_r:system_lib_file:s0
+  fi
+  ui_print "- Installed AFME/SGSR EGL & Vulkan layers (/system_ext/lib64/afme)"
 fi
 
 if [ -f "$MODPATH/zygisk/arm64-v8a.so" ]; then
   set_perm "$MODPATH/zygisk/arm64-v8a.so" 0 0 0644
-  ui_print "- Installed per-game opt-in Zygisk AFME/SGSR loader"
+  ui_print "- Installed Zygisk AFME/SGSR loader & Android 17 Bubble bridge"
 fi
 
 if [ -f "$MODPATH/system/priv-app/GameSpace/GameSpace.apk" ]; then

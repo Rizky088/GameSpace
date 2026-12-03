@@ -815,19 +815,37 @@ fun QuickStartAppIcon(
 
 fun launchAppInBubbleMode(context: Context, packageName: String) {
     try {
-        val intent = android.content.Intent("com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE")
-        intent.putExtra("package_name", packageName)
-        // Send to SystemUI
-        intent.setPackage("com.android.systemui")
-        context.sendBroadcast(intent)
+        // Primary: Android 17 native Bubble Bar via Launcher3 Bubble Bridge (SystemUiProxy.showAppBubble)
+        val launcherIntent = android.content.Intent("com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE").apply {
+            putExtra("package_name", packageName)
+            setPackage("com.android.launcher3")
+        }
+        context.sendBroadcast(launcherIntent)
+
+        // Fallback for custom ROMs that handle ACTION_SHOW_APP_BUBBLE directly in SystemUI
+        val sysuiIntent = android.content.Intent("com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE").apply {
+            putExtra("package_name", packageName)
+            setPackage("com.android.systemui")
+        }
+        context.sendBroadcast(sysuiIntent)
+        Log.i(TAG, "Requested Android 17 Bubble for $packageName")
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.w(TAG, "Failed to request bubble for $packageName", e)
     }
 }
 
 
 fun launchAppInFreeformMode(context: Context, packageName: String) {
     try {
+        if (com.ireddragonicy.gamespace.root.GameSpacePrefs.getGlobalInt(
+                context, "enable_freeform_support", 0
+            ) != 1
+        ) {
+            com.ireddragonicy.gamespace.root.GameSpacePrefs.putGlobalInt(
+                context, "enable_freeform_support", 1
+            )
+        }
+
         val packageManager = context.packageManager
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return
 
@@ -835,19 +853,19 @@ fun launchAppInFreeformMode(context: Context, packageName: String) {
         val tasks = am.getRunningTasks(10)
         val taskId = tasks.firstOrNull { it.topActivity?.packageName == packageName }?.taskId ?: -1
 
-        // Infinity X HyperOS freeform: the task's logical bounds are ALWAYS the portrait display
-        // size — the app is configured exactly like fullscreen and WM Shell scales the surface
-        // down (zoom out). Passing the bounds here means the window never opens oversized and
-        // core WM never restores stale, cramped bounds.
         val metrics = context.resources.displayMetrics
-        val portraitW = minOf(metrics.widthPixels, metrics.heightPixels)
-        val portraitH = maxOf(metrics.widthPixels, metrics.heightPixels)
+        val winW = (metrics.widthPixels * 0.42f).toInt().coerceIn(720, 1280)
+        val winH = (metrics.heightPixels * 0.78f).toInt().coerceIn(960, 1600)
+        val left = (metrics.widthPixels - winW) / 2
+        val top = (metrics.heightPixels - winH) / 2
+        val bounds = android.graphics.Rect(left, top, left + winW, top + winH)
+
         val options = android.app.ActivityOptions.makeCustomAnimation(context, 0, 0)
         com.ireddragonicy.gamespace.root.FrameworkCompat.setLaunchWindowingMode(
             options,
             android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM,
         )
-        options.launchBounds = android.graphics.Rect(0, 0, portraitW, portraitH)
+        options.launchBounds = bounds
 
         val launchedViaRecents = if (taskId != -1) {
             runCatching {
@@ -855,7 +873,7 @@ fun launchAppInFreeformMode(context: Context, packageName: String) {
                 runCatching {
                     atm.resizeTask(
                         taskId,
-                        android.graphics.Rect(0, 0, portraitW, portraitH),
+                        bounds,
                         android.app.ActivityTaskManager.RESIZE_MODE_SYSTEM
                     )
                 }

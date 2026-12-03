@@ -58,7 +58,7 @@ jobs:
           test -x "$CC" && test -x "$CXX"
 
           STAGE="build/magisk-stage"
-          mkdir -p "$STAGE/bin" "$STAGE/system/bin" "$STAGE/system/lib64/afme" "$STAGE/zygisk"
+          mkdir -p "$STAGE/bin" "$STAGE/system/bin" "$STAGE/system_ext/lib64/afme" "$STAGE/zygisk"
 
           # 1. /dev/xiaomi-touch ioctl bridge
           "$CC" -O2 -Wall -Wextra -fPIE -pie \
@@ -67,37 +67,37 @@ jobs:
           cp "$STAGE/bin/gamespace_touch" "$STAGE/system/bin/gamespace_touch"
           chmod 0755 "$STAGE/bin/gamespace_touch" "$STAGE/system/bin/gamespace_touch"
 
-          # 2. AFME + SGSR + Color Filter shared objects (NDK-only, zero private libcutils)
+          # 2. AFME + SGSR + Color Filter shared objects (NDK-only, linker-permitted /system_ext/lib64/afme)
           AFME_FLAGS="-O2 -std=c++20 -fPIC -fvisibility=hidden -Wall -Wno-unused-parameter -Wno-unused-function -DLOG_TAG=\"AFME\" -Imagisk/native/afme/include -Imagisk/native/afme"
           "$CXX" $AFME_FLAGS -c magisk/native/afme/afme_core.cpp -o build/afme_core.o
           "$CXX" $AFME_FLAGS -c magisk/native/afme/afme_filter.cpp -o build/afme_filter.o
 
           "$CXX" $AFME_FLAGS -DEGL_EGLEXT_PROTOTYPES -shared \
             magisk/native/afme/afme_layer.cpp build/afme_core.o build/afme_filter.o \
-            -o "$STAGE/system/lib64/afme/libAFME_layer.so" \
+            -o "$STAGE/system_ext/lib64/afme/libAFME_layer.so" \
             -static-libstdc++ -lEGL -llog -Wl,--no-undefined
 
           "$CXX" $AFME_FLAGS -DVK_USE_PLATFORM_ANDROID_KHR -shared \
             magisk/native/afme/afme_vk_layer.cpp build/afme_core.o build/afme_filter.o \
-            -o "$STAGE/system/lib64/afme/libVkLayer_AFME.so" \
+            -o "$STAGE/system_ext/lib64/afme/libVkLayer_AFME.so" \
             -static-libstdc++ -lEGL -lGLESv3 -landroid -llog -Wl,--no-undefined
 
-          # 3. Per-game opt-in Zygisk API v4 loader + companion
+          # 3. Per-game opt-in Zygisk API v4 loader + companion + Launcher3 Bubble bridge
           "$CXX" -O2 -std=c++20 -fPIC -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -shared \
             magisk/native/zygisk/afme_zygisk.cpp \
             -o "$STAGE/zygisk/arm64-v8a.so" \
             -static-libstdc++ -llog -Wl,--no-undefined
 
           "$STRIP" --strip-unneeded \
-            "$STAGE/system/lib64/afme/libAFME_layer.so" \
-            "$STAGE/system/lib64/afme/libVkLayer_AFME.so" \
+            "$STAGE/system_ext/lib64/afme/libAFME_layer.so" \
+            "$STAGE/system_ext/lib64/afme/libVkLayer_AFME.so" \
             "$STAGE/zygisk/arm64-v8a.so"
 
           file "$STAGE/bin/gamespace_touch" \
-            "$STAGE/system/lib64/afme/libAFME_layer.so" \
-            "$STAGE/system/lib64/afme/libVkLayer_AFME.so" \
+            "$STAGE/system_ext/lib64/afme/libAFME_layer.so" \
+            "$STAGE/system_ext/lib64/afme/libVkLayer_AFME.so" \
             "$STAGE/zygisk/arm64-v8a.so"
-          ls -lh "$STAGE/system/lib64/afme/" "$STAGE/zygisk/"
+          ls -lh "$STAGE/system_ext/lib64/afme/" "$STAGE/zygisk/"
 
       - name: Package flashable Magisk module ZIP
         run: |
@@ -131,8 +131,8 @@ jobs:
             "$STAGE/service.sh" \
             "$STAGE/uninstall.sh"
           chmod 0644 \
-            "$STAGE/system/lib64/afme/libAFME_layer.so" \
-            "$STAGE/system/lib64/afme/libVkLayer_AFME.so" \
+            "$STAGE/system_ext/lib64/afme/libAFME_layer.so" \
+            "$STAGE/system_ext/lib64/afme/libVkLayer_AFME.so" \
             "$STAGE/zygisk/arm64-v8a.so"
 
           (cd "$STAGE" && zip -r9 "../GameSpace-Sheng-Magisk-${MOD_VER}.zip" .)

@@ -577,15 +577,15 @@ private fun collectReport(context: Context): DiagReport {
         out.ifEmpty { com.ireddragonicy.gamespace.root.RootShell.exec("getenforce")?.trim() ?: "Unknown" }
     }.getOrDefault("Unknown")
 
-    val afmeEglExists = java.io.File("/system/lib64/afme/libAFME_layer.so").exists()
-    val afmeVkExists = java.io.File("/system/lib64/afme/libVkLayer_AFME.so").exists()
+    val afmeEglExists = java.io.File("/system_ext/lib64/afme/libAFME_layer.so").exists()
+    val afmeVkExists = java.io.File("/system_ext/lib64/afme/libVkLayer_AFME.so").exists()
     val afmeZygiskExists = java.io.File("/data/adb/modules/gamespace_sheng/zygisk/arm64-v8a.so").exists() ||
         com.ireddragonicy.gamespace.root.RootShell.exec(
             "[ -f /data/adb/modules/gamespace_sheng/zygisk/arm64-v8a.so ] && echo 1"
         )?.trim() == "1"
     val afmeOk = (afmeEglExists || afmeVkExists) && afmeZygiskExists
     val afmeDetail = when {
-        afmeEglExists && afmeVkExists && afmeZygiskExists -> "EGL + Vulkan (Zygisk)"
+        afmeEglExists && afmeVkExists && afmeZygiskExists -> "EGL + Vulkan (system_ext)"
         afmeEglExists || afmeVkExists -> "Layers only (reboot)"
         afmeZygiskExists -> "Reboot required"
         else -> "NOT INSTALLED"
