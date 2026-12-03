@@ -3,4 +3,4 @@ name=GameSpace Next Gen (Xiaomi Pad 6S Pro)
 version=v1.0.1-phase1
 versionCode=102
 author=Rizky088 (upstream: IRedDragonICY, Chaldeaprjkt, crDroid, AxionOS)
-description=Privileged GameSpace Magisk module for Xiaomi Pad 6S Pro (sheng / AOSPA) with qcom-battery bypass charging, thermal/CPU/GPU tuner, custom thermal curves, GameManager downscale, and /dev/xiaomi-touch ioctl bridge.
+description=Privileged GameSpace module (Magisk / KernelSU Next + NoMount) for Xiaomi Pad 6S Pro (sheng / AOSPA) with qcom-battery bypass charging, thermal/CPU/GPU tuner, custom thermal curves, GameManager downscale, and /dev/xiaomi-touch ioctl bridge.

@@ -1,6 +1,6 @@
-# GameSpace Magisk Module (`gamespace_sheng`)
+# GameSpace Root Module (`gamespace_sheng`)
 
-Packages GameSpace Next Gen as a privileged systemless Magisk module for **Xiaomi Pad 6S Pro (`sheng`)** and compatible ARM64 Android 14–17 (API 34+) ROMs.
+Packages GameSpace Next Gen as a privileged systemless module for **Magisk** and **KernelSU Next (including NoMount VFS redirection)** on **Xiaomi Pad 6S Pro (`sheng`)** and compatible ARM64 Android 14–17 (API 34+) ROMs.
 
 ## Contents
 

@@ -1,9 +1,10 @@
 #!/system/bin/sh
-# Late-start service script for GameSpace Next Gen (sheng / Magisk)
+# Late-start service script for GameSpace Next Gen (sheng / Magisk & KernelSU Next)
 
 MODDIR="${0%/*}"
 PKG="com.ireddragonicy.gamespace"
 PRIV_APK="$MODDIR/system/priv-app/GameSpace/GameSpace.apk"
+RESETPROP=$(command -v resetprop 2>/dev/null || echo /data/adb/ksu/bin/resetprop)
 
 # Wait for Android boot completion (max ~120 s)
 TRIES=0
@@ -19,22 +20,30 @@ sleep 5
 if [ -e /sys/class/qcom-battery/charging_suspend_battery ] \
   || [ -e /sys/class/qcom-battery/input_suspend ] \
   || [ -e /sys/class/xm_power/power_supply/xm_power/bypass_chg ]; then
-  resetprop persist.sys.battery_bypass_supported 1 2>/dev/null
+  "$RESETPROP" persist.sys.battery_bypass_supported 1 2>/dev/null
 fi
 
 # Ensure config directory exists
 mkdir -p /data/adb/gamespace
 chmod 0755 /data/adb/gamespace
 
-# Mirror the priv-app APK into /data/app (UPDATED_SYSTEM_APP) when Zygisk Next /
-# DenyList unmounts /system/priv-app/GameSpace from SystemUI & Launcher3.
-# Android retains FLAG_SYSTEM | FLAG_PRIVILEGED and all privapp-permissions,
-# while SystemUI & Launcher3 can always load the app icon, label, and FGS icons.
+# Mirror the priv-app APK into /data/app (UPDATED_SYSTEM_APP) so SystemUI and
+# Launcher3 can always load the app icon, label, and FGS notification icons even
+# when Zygisk Next / DenyList / NoMount hides module paths from unprivileged apps.
+# Android retains FLAG_SYSTEM | FLAG_PRIVILEGED and all privapp-permissions.
 if [ -f "$PRIV_APK" ]; then
-  MOD_VER=$(grep -m1 '^versionCode=' "$MODDIR/module.prop" | cut -d= -f2)
-  CUR_PATH=$(dumpsys package "$PKG" 2>/dev/null | grep -m1 'codePath=' | tr -d ' ')
+  MOD_VER=$(grep -m1 '^versionCode=' "$MODDIR/module.prop" | cut -d= -f2 | tr -d ' \r')
+  CUR_PATH=$(dumpsys package "$PKG" 2>/dev/null | grep -m1 'codePath=' | sed 's/.*codePath=//' | tr -d ' \r')
   CUR_VER=$(dumpsys package "$PKG" 2>/dev/null | grep -m1 'versionCode=' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p')
-  if [ "$CUR_PATH" != "${CUR_PATH#/system/}" ] || [ -z "$CUR_PATH" ] || [ "$CUR_VER" != "$MOD_VER" ]; then
+  NEED_SYNC=0
+  case "$CUR_PATH" in
+    /data/app/*) ;;
+    *) NEED_SYNC=1 ;;
+  esac
+  if [ "$CUR_VER" != "$MOD_VER" ]; then
+    NEED_SYNC=1
+  fi
+  if [ "$NEED_SYNC" -eq 1 ]; then
     TMP_APK="/data/local/tmp/GameSpace_sync.apk"
     cp "$PRIV_APK" "$TMP_APK" 2>/dev/null
     chmod 0644 "$TMP_APK" 2>/dev/null

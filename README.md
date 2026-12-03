@@ -25,14 +25,16 @@ Push to `main` (or `sheng-magisk-port`) or run **Actions → Build GameSpace (sh
 
 Both the Magisk ZIP and standalone APK are attached as workflow artifacts.
 
-## Installation (Magisk)
+## Installation (Magisk / KernelSU Next + NoMount)
 
-1. Download **`GameSpace-Sheng-Magisk-v1.0-phase1.zip`** from the GitHub Actions run artifacts.
-2. Open **Magisk → Modules → Install from storage** and flash the ZIP.
+1. Download **`GameSpace-Sheng-Magisk-<version>.zip`** from the GitHub Releases or Actions artifacts.
+2. Flash the ZIP in **Magisk** (*Modules → Install from storage*) or **KernelSU Next** (*Modules → `+` → Install*, works with OverlayFS and **NoMount** VFS redirection).
 3. **Reboot** the device.
-4. On first launch of **GameSpace**, approve the Magisk **Superuser** prompt so sysfs/thermal/bypass/touch controls work.
+4. Grant root access to **GameSpace** (`com.ireddragonicy.gamespace`):
+   - **KernelSU Next:** Open **KernelSU Next → Superuser** and toggle **Game Space** ON.
+   - **Magisk:** Approve the Magisk Superuser prompt on first launch.
 5. Open **Settings → Diagnostics** inside GameSpace to verify all 5 core checks (Root, Monitor Service, AxPlatform, Xiaomi Touch ioctl bridge, and Bypass Charging node).
-   - `service.sh` automatically grants Overlay (`SYSTEM_ALERT_WINDOW`), Usage Access (`GET_USAGE_STATS`), `WRITE_SETTINGS`, `POST_NOTIFICATIONS`, and Doze whitelist on boot. If any permission wasn't applied on first boot, grant it once in Android Settings.
+   - `service.sh` automatically mirrors the priv-app APK into `/data/app` (`UPDATED_SYSTEM_APP` — ensuring `SystemUI` and `Launcher3` load the icon/notifications even under Zygisk Next unmount), grants Overlay (`SYSTEM_ALERT_WINDOW`), Usage Access (`GET_USAGE_STATS`), `WRITE_SETTINGS`, `POST_NOTIFICATIONS`, Doze whitelist, and starts `GameSpaceService`.
 
 > **Uninstall Safety:** Removing the module in Magisk runs `uninstall.sh`, which resets `charging_suspend_battery` and `powersave_mode` back to `0` so charging/performance are never left altered.
 
