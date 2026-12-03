@@ -152,7 +152,7 @@ fun PanelContent(
     var boxWindowWidth by remember { mutableStateOf(0f) }
 
     val quickScrollState = rememberScrollState()
-    val tilesPerPage = 8 
+    val tilesPerPage = 6
     val pages = toolTiles.chunked(tilesPerPage).ifEmpty { listOf(emptyList()) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
 
@@ -161,7 +161,6 @@ fun PanelContent(
         while (dragDropState.draggedTile != null && isActive) {
             val dragX = dragDropState.dragPosition.x
             
-            // Jarak sensitivitas ditarik dari pinggir panel. 90 pixel sudah sangat pas.
             val margin = 90f 
             val edgeLeft = boxWindowPosition.x + margin
             val edgeRight = boxWindowPosition.x + boxWindowWidth - margin
@@ -185,7 +184,7 @@ fun PanelContent(
                     }
                 }
             }
-            kotlinx.coroutines.delay(16) // Loop lancar 60 FPS
+            kotlinx.coroutines.delay(16)
         }
     }
 
@@ -198,14 +197,14 @@ fun PanelContent(
             }
     ) {
         Column(
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 0.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (tileRepository.isBrightnessVisible.value) {
                 BrightnessSlider(interactor = interactor)
             }
 
-            // ── Quick Toggles — horizontal scrollable gaming chips ──
+            // ── Quick Toggles — PixelOS Material You pill strip ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -214,12 +213,11 @@ fun PanelContent(
                         dragDropState.quickZoneRect = androidx.compose.ui.geometry.Rect(pos, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))
                     }
                     .horizontalScroll(state = quickScrollState)
-                    .fadeEdges()
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .fadeEdges(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (quickToggles.isEmpty()) {
-                    Spacer(modifier = Modifier.height(30.dp).width(80.dp))
+                    Spacer(modifier = Modifier.height(34.dp).width(80.dp))
                 } else {
                     quickToggles.forEachIndexed { index, actualTile ->
                         key(actualTile.id) {
@@ -263,10 +261,10 @@ fun PanelContent(
                 }
             }
 
-            // ── Tool Grid — horizontal pager (scroll right), 4×2 per page ──
+            // ── Tool Grid — Authentic PixelOS 2×3 Quick Settings tiles ──
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned {
@@ -276,29 +274,27 @@ fun PanelContent(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    // DEEP FIX 1: JAGA SEMUA PAGE TETAP HIDUP DI MEMORI
-                    // (Ternyata Compose 1.7+ me-rename beyondBoundsPageCount menjadi beyondViewportPageCount)
                     beyondViewportPageCount = pages.size.coerceAtLeast(1),
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 0.dp),
-                    pageSpacing = 8.dp,
+                    pageSpacing = 10.dp,
                 ) { pageIndex ->
                     val pageTiles = pages[pageIndex]
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (pageTiles.isEmpty()) {
                             Spacer(modifier = Modifier.height(60.dp).fillMaxWidth())
                         } else {
-                            pageTiles.chunked(4).forEachIndexed { rowIndex, rowTiles ->
+                            pageTiles.chunked(2).forEachIndexed { rowIndex, rowTiles ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     rowTiles.forEachIndexed { colIndex, actualTile ->
                                         key(actualTile.id) {
-                                            val globalIndex = pageIndex * tilesPerPage + rowIndex * 4 + colIndex
+                                            val globalIndex = pageIndex * tilesPerPage + rowIndex * 2 + colIndex
                                             val isMoving = dragDropState.isMoving(actualTile.id)
                                             val isTarget = dragDropState.targetZone == DragZone.Tool && dragDropState.targetIndex == globalIndex && !isMoving
                                             
@@ -340,7 +336,7 @@ fun PanelContent(
                                             }
                                         }
                                     }
-                                    repeat(4 - rowTiles.size) {
+                                    repeat(2 - rowTiles.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -351,19 +347,27 @@ fun PanelContent(
 
                 if (pages.size > 1) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(top = 2.dp)
                     ) {
                         repeat(pages.size) { i ->
-                            val color = if (pagerState.currentPage == i) LocalPanelAccent.current else Color.White.copy(alpha = 0.2f)
-                            Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(color))
+                            val isCurrent = pagerState.currentPage == i
+                            val color = if (isCurrent) LocalPanelAccent.current
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            Box(
+                                modifier = Modifier
+                                    .width(if (isCurrent) 16.dp else 6.dp)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                            )
                         }
                     }
                 }
             }
         }
         
-        // OVERLAY MENGAMBANG TILE YANG SEDANG DIDRAG
+        // Floating dragged tile overlay
         if (dragDropState.draggedTile != null) {
             val dragged = dragDropState.draggedTile!!
             val actualTile = tileRepository.allAvailableTiles.find { it.id == dragged.id }
@@ -375,15 +379,15 @@ fun PanelContent(
                         .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
                         .zIndex(100f)
                         .graphicsLayer {
-                            scaleX = 1.15f
-                            scaleY = 1.15f
+                            scaleX = 1.06f
+                            scaleY = 1.06f
                             shadowElevation = 16.dp.toPx()
                         }
                 ) {
                     if (dragged.sourceZone == DragZone.Quick) {
                         QuickToggleChip(tile = actualTile, haptic = haptic)
                     } else {
-                        TileButton(tile = actualTile, modifier = Modifier.width(75.dp))
+                        TileButton(tile = actualTile, modifier = Modifier.width(156.dp))
                     }
                 }
             }
@@ -501,52 +505,65 @@ fun SettingToggleRow(
 fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
     val isEnabled by tile.observeEnabled()
     val scheme = MaterialTheme.colorScheme
-    val bgColor = if (isEnabled) LocalPanelAccent.current else scheme.surfaceContainerHigh.copy(alpha = 0.85f)
-    val fgColor = if (isEnabled) scheme.onPrimary else PanelTheme.TextPrimary
+    val bgColor by animateColorAsState(
+        targetValue = if (isEnabled) LocalPanelAccent.current
+        else scheme.surfaceContainerHigh,
+        animationSpec = tween(220),
+        label = "qs_tile_bg",
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (isEnabled) scheme.onPrimary
+        else scheme.onSurface,
+        animationSpec = tween(220),
+        label = "qs_tile_fg",
+    )
+    // Android 16/17 Material 3 Expressive QS morph: rounded-rect OFF -> full pill ON
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isEnabled) 24.dp else 16.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "qs_tile_corner",
+    )
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) 0.95f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "press_scale",
     )
 
-    // PixelOS Quick Settings tonal tile
-    val tileShape = remember { RoundedCornerShape(16.dp) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.Start,
         modifier = modifier
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .height(30.dp)
-            .clip(tileShape)
+            .height(46.dp)
+            .clip(RoundedCornerShape(cornerRadius))
             .background(bgColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
             ) { tile.toggle() }
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 14.dp),
     ) {
         Icon(
             painter = painterResource(tile.icon),
             contentDescription = tile.label,
             tint = fgColor,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = tile.label,
             color = fgColor,
-            fontSize = 9.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            lineHeight = 10.sp,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -555,6 +572,8 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
 fun BrightnessSlider(interactor: BrightnessInteractor) {
     val brightnessInfo by interactor.brightnessInfo.collectAsState()
     val isAuto by interactor.isAuto.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val sliderAccent = LocalPanelAccent.current
 
     var sliderPosition by remember { mutableFloatStateOf(0.5f) }
     var userIsAdjusting by remember { mutableStateOf(false) }
@@ -592,27 +611,20 @@ fun BrightnessSlider(interactor: BrightnessInteractor) {
             }
     }
 
-    // Ultra-thin accent bar brightness slider
+    // Iconic Android 15/16/17 PixelOS chunky pill brightness bar + Auto button
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(16.dp),
+            .height(40.dp),
     ) {
-        // Small sun icon (dim)
-        Icon(
-            painter = painterResource(R.drawable.materialsymbols_ic_brightness_7_rounded_filled),
-            contentDescription = null,
-            tint = PanelTextSecondary.copy(alpha = 0.5f),
-            modifier = Modifier.size(10.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-
-        // Custom thin-line slider via Canvas + pointer input
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .height(16.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(scheme.surfaceContainerHigh)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
@@ -645,55 +657,48 @@ fun BrightnessSlider(interactor: BrightnessInteractor) {
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Track background (thin line)
-            val sliderAccent = LocalPanelAccent.current
-            Canvas(
-                modifier = Modifier.fillMaxWidth().height(2.dp)
-            ) {
-                // Inactive track
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.08f),
-                    size = this.size.copy(height = 2.dp.toPx()),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-                // Active track
-                drawRoundRect(
-                    color = sliderAccent.copy(alpha = 0.7f),
-                    size = this.size.copy(
-                        width = this.size.width * sliderPosition,
-                        height = 2.dp.toPx()
-                    ),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-            }
-            // Thumb dot
+            val minPillWidth = 40.dp
+            val fillWidth = minPillWidth + (maxWidth - minPillWidth) * sliderPosition.coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(sliderPosition.coerceIn(0.01f, 0.99f))
-                    .wrapContentWidth(Alignment.End)
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(sliderAccent),
+                contentAlignment = Alignment.CenterEnd,
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(LocalPanelAccent.current)
-                        .shadow(2.dp, CircleShape)
-                )
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.materialsymbols_ic_brightness_7_rounded_filled),
+                        contentDescription = "Brightness",
+                        tint = scheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.width(4.dp))
-        // Bright sun icon
-        Icon(
-            painter = painterResource(
-                if (isAuto == true) R.drawable.materialsymbols_ic_brightness_auto_rounded_filled
-                else R.drawable.materialsymbols_ic_brightness_7_rounded_filled
-            ),
-            contentDescription = null,
-            tint = if (isAuto == true) LocalPanelAccent.current else PanelTextSecondary.copy(alpha = 0.7f),
+        // Circular Auto-Brightness toggle (PixelOS Quick Settings style)
+        Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (isAuto == true) scheme.primaryContainer else scheme.surfaceContainerHigh)
                 .clickable { interactor.toggleAutoMode() },
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(
+                    if (isAuto == true) R.drawable.materialsymbols_ic_brightness_auto_rounded_filled
+                    else R.drawable.materialsymbols_ic_brightness_7_rounded_filled
+                ),
+                contentDescription = "Auto brightness",
+                tint = if (isAuto == true) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

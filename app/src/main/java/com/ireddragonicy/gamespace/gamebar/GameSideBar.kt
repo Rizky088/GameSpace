@@ -576,17 +576,20 @@ class GameSidebar(
                     )
                 }
 
-                // 2. DEEP GLASS TINT — near-black gradient with a hint of accent
+                // 2. PIXELOS MATERIAL YOU TONAL SURFACE — inherits wallpaper dynamic palette
+                val surfaceBase = MaterialTheme.colorScheme.surfaceContainerLow
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(glassBrush(panelAccent))
+                        .background(
+                            surfaceBase.copy(alpha = if (blurOn) 0.86f else 0.96f)
+                        )
                 )
 
                 // 3. PANEL CONTENT
                 content()
 
-                // 4. NEON CHROME — edge glow, energized top rail, corner blades
+                // 4. PIXELOS SUBTLE HAIRLINE OUTLINE
                 PanelChromeOverlay(
                     accent = panelAccent,
                     modifier = Modifier.matchParentSize()

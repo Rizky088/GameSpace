@@ -122,6 +122,10 @@ object GameSpacePrefs {
         notifyKey(key)
     }
 
+    fun exportZygiskConfig(context: Context) {
+        scheduleZygiskExport(context.applicationContext)
+    }
+
     private fun isZygiskSyncedKey(key: String): Boolean =
         key.startsWith("gamespace_afme_") ||
             key.startsWith("gamespace_sgsr_") ||
@@ -129,6 +133,7 @@ object GameSpacePrefs {
             key.startsWith("gamespace_gpu_") ||
             key == "gamespace_smooth_motion" ||
             key == "gamespace_color_enhance" ||
+            key == "gamespace_display_style" ||
             key == "gamespace_game_list"
 
     private fun scheduleZygiskExport(context: Context) {
@@ -139,11 +144,13 @@ object GameSpacePrefs {
                 val keys = listOf(
                     "gamespace_game_list",
                     "gamespace_afme_multiplier",
+                    "gamespace_afme_method",
                     "gamespace_afme_factor",
                     "gamespace_sgsr_mode",
                     "gamespace_smooth_motion",
                     "gamespace_vrs_level",
                     "gamespace_color_enhance",
+                    "gamespace_display_style",
                     "gamespace_gpu_msaa",
                     "gamespace_gpu_af",
                     "gamespace_gpu_tex_quality",
@@ -156,6 +163,12 @@ object GameSpacePrefs {
                         root.put(k, v)
                     }
                 }
+                val displayHz = runCatching {
+                    val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+                    val hz = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.toInt() ?: 144
+                    hz.coerceIn(60, 240)
+                }.getOrDefault(144)
+                root.put("display_hz", displayHz)
                 if (RootShell.isRootAvailable) {
                     RootShell.exec(
                         "mkdir -p $ZYGISK_CONFIG_DIR && chmod 0755 $ZYGISK_CONFIG_DIR && " +

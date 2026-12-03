@@ -86,30 +86,22 @@ fun TunerEntryRow(
 
     // Compact pill — sits beside the thermal + display pills; opens the tabbed
     // tuner page (swaps the whole panel content, so the panel never scrolls).
-    // Icon-only button to save space
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
     Box(
         modifier = modifier
-            .size(28.dp)
-            .background(Color.White.copy(alpha = 0.05f), remember { RoundedCornerShape(8.dp) })
+            .size(36.dp)
+            .background(
+                if (profile.isDefault) scheme.surfaceContainerHigh else scheme.primaryContainer,
+                CircleShape,
+            )
             .clickable(onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(R.drawable.materialsymbols_ic_tune_rounded_filled),
             contentDescription = stringResource(R.string.tuner_title),
-            tint = accent,
-            modifier = Modifier.size(16.dp),
-        )
-        // Status as a colored dot in the top right corner
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .size(4.dp)
-                .background(
-                    if (profile.isDefault) Color.Transparent else accent,
-                    CircleShape,
-                ),
+            tint = if (profile.isDefault) accent else scheme.onPrimaryContainer,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

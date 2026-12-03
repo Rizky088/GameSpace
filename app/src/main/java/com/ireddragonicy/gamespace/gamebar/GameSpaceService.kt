@@ -116,6 +116,7 @@ class GameSpaceService : Service() {
             }
             registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         }
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.exportZygiskConfig(applicationContext)
         startAsForeground()
         registerProcessObserver()
         if (screenInteractive) {
@@ -301,17 +302,46 @@ class GameSpaceService : Service() {
             hwOverlaysDisabledByUs = false
         }
 
+        // Clear Phase 2 AFME/SGSR runtime props when returning outside a game
+        RootShell.setPropAsync("persist.sys.afme.enable", "0")
+        RootShell.setPropAsync("persist.sys.afme.fg", "0")
+        RootShell.setPropAsync("persist.sys.sgsr.enable", "0")
+        RootShell.setPropAsync("persist.sys.sgsr.mode", "0")
+        RootShell.setPropAsync("persist.sys.afme.af", "0")
+
         setBackgroundPriority()
     }
 
     private fun syncPerGameProps(pkg: String) {
         val mult = perAppStore.afmeMultiplier(pkg)
-        RootShell.setPropAsync("persist.sys.afme.enable", if (mult > 0) "1" else "0")
-        if (mult > 0) RootShell.setPropAsync("persist.sys.afme.multiplier", mult.toString())
-
+        val method = perAppStore.afmeMethod(pkg)
+        val factor = perAppStore.afmeFactor(pkg)
         val sgsr = perAppStore.sgsrMode(pkg)
+        val af = perAppStore.gpuAf(pkg)
+        val smooth = perAppStore.smoothMotion(pkg)
+        val vrs = perAppStore.vrsLevel(pkg)
+        val armed = mult > 0 || sgsr > 0 || af > 0
+
+        val displayHz = runCatching {
+            val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
+            (dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.toInt() ?: 144)
+                .coerceIn(60, 240)
+        }.getOrDefault(144)
+
+        RootShell.setPropAsync("persist.sys.afme.enable", if (armed) "1" else "0")
+        RootShell.setPropAsync("persist.sys.afme.fg", if (mult > 0) "1" else "0")
+        if (mult > 0) RootShell.setPropAsync("persist.sys.afme.multiplier", mult.toString())
+        RootShell.setPropAsync("persist.sys.afme.method", if (method == 1 || sgsr == 3) "1" else "0")
+        RootShell.setPropAsync("persist.sys.afme.factor", if (factor == "auto") "" else factor)
+        RootShell.setPropAsync("persist.sys.afme.display_hz", displayHz.toString())
+        RootShell.setPropAsync("persist.sys.afme.smooth_motion", if (smooth) "1" else "0")
+        RootShell.setPropAsync("persist.sys.afme.vrs_fg", if (vrs >= 0) "1" else "0")
+        RootShell.setPropAsync("persist.sys.afme.hud_mask", "1")
+        RootShell.setPropAsync("persist.sys.afme.anti_ghost", "1")
+
         RootShell.setPropAsync("persist.sys.sgsr.enable", if (sgsr > 0) "1" else "0")
-        if (sgsr > 0) RootShell.setPropAsync("persist.sys.sgsr.mode", sgsr.toString())
+        RootShell.setPropAsync("persist.sys.sgsr.mode", sgsr.toString())
+        RootShell.setPropAsync("persist.sys.afme.af", af.toString())
 
         val msaa = perAppStore.gpuMsaa(pkg)
         RootShell.setPropAsync("debug.egl.force_msaa", msaa.toString())

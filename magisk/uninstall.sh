@@ -13,6 +13,9 @@ for node in \
 done
 
 rm -rf /data/adb/gamespace
+for prop in persist.sys.afme.enable persist.sys.afme.fg persist.sys.sgsr.enable persist.sys.sgsr.mode persist.sys.afme.af; do
+  setprop "$prop" 0 2>/dev/null || true
+done
 
 # Also uninstall the /data/app UPDATED_SYSTEM_APP mirror after boot completes
 (

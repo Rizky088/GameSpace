@@ -178,44 +178,42 @@ fun VerticalAppSidebar(
         } else {
             Column(
                 modifier = Modifier
-                    .width(52.dp)
+                    .width(54.dp)
                     .fillMaxHeight()
-                    .background(
-                        panelAccent.copy(alpha = 0.06f),
-                        chamferShape(bigCut = 12.dp, smallCut = 5.dp),
-                    )
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Session timer
                 val sessionElapsed = rememberSessionTimer(tileRepository.sessionStartTimeMs)
                 Text(
                     text = sessionElapsed,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(vertical = 4.dp)
+                    modifier = Modifier.padding(vertical = 2.dp)
                 )
 
                 // Network ping badge
                 val pingMs = tileRepository.pingLatencyMs.value
                 val pingColor = when {
-                    pingMs < 0 -> Color.Gray
-                    pingMs < 50 -> Color(0xFF00E676)
-                    pingMs < 100 -> Color(0xFFFFEB3B)
-                    pingMs < 200 -> Color(0xFFFF9800)
-                    else -> Color(0xFFFF1744)
+                    pingMs < 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+                    pingMs < 50 -> Color(0xFF81C995)
+                    pingMs < 100 -> Color(0xFFFDE293)
+                    pingMs < 200 -> Color(0xFFFFB74D)
+                    else -> MaterialTheme.colorScheme.error
                 }
 
                 Text(
                     text = if (pingMs < 0) "--" else "${pingMs}ms",
                     color = pingColor,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable { tileRepository.showPingDetails.value = !tileRepository.showPingDetails.value }
-                        .padding(vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
                 )
 
                 // Record button capsule — the timer is derived from the SYSTEM
@@ -236,13 +234,14 @@ fun VerticalAppSidebar(
                     }
                 }
 
+                val scheme = MaterialTheme.colorScheme
                 Column(
                     modifier = Modifier
                         .width(44.dp)
-                        .clip(RoundedCornerShape(50)) // Pill shape vertically
+                        .clip(RoundedCornerShape(50))
                         .background(
-                            if (isRecording) MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                            else Color.White.copy(alpha = 0.1f)
+                            if (isRecording) scheme.errorContainer
+                            else scheme.surfaceContainerHigh
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -250,7 +249,6 @@ fun VerticalAppSidebar(
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Top half: Icon
                     Box(
                         modifier = Modifier.size(44.dp),
                         contentAlignment = Alignment.Center
@@ -258,18 +256,17 @@ fun VerticalAppSidebar(
                         Icon(
                             painter = painterResource(id = R.drawable.materialsymbols_ic_videocam_rounded_filled),
                             contentDescription = "Record",
-                            tint = if (isRecording) MaterialTheme.colorScheme.onError else Color.White,
-                            modifier = Modifier.size(24.dp)
+                            tint = if (isRecording) scheme.onErrorContainer else scheme.onSurface,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     
-                    // Bottom half: Duration (only if recording)
                     if (isRecording) {
                         val m = recordingElapsed / 60
                         val s = recordingElapsed % 60
                         Text(
                             text = String.format("%02d:%02d", m, s),
-                            color = MaterialTheme.colorScheme.onError,
+                            color = scheme.onErrorContainer,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -277,20 +274,20 @@ fun VerticalAppSidebar(
                     }
                 }
 
-                // Bubble vs Freeform Toggle Button
+                // Bubble vs Freeform Toggle Button (PixelOS tonal pill)
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (isBubbleMode) Color(0xFF00E676).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.1f))
+                        .background(if (isBubbleMode) scheme.primaryContainer else scheme.surfaceContainerHigh)
                         .clickable { onToggleBubbleMode(!isBubbleMode) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = if (isBubbleMode) R.drawable.materialsymbols_ic_bubble_rounded_filled else R.drawable.materialsymbols_ic_select_window_rounded_filled),
                         contentDescription = if (isBubbleMode) "Launch in Bubble" else "Launch in Freeform",
-                        tint = if (isBubbleMode) Color(0xFF00E676) else Color.White,
-                        modifier = Modifier.size(24.dp)
+                        tint = if (isBubbleMode) scheme.onPrimaryContainer else scheme.onSurface,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 

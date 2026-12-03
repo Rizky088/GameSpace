@@ -53,6 +53,7 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
         }
 
         var multiplier by remember(pkg) { mutableIntStateOf(store.afmeMultiplier(pkg)) }
+        var method by remember(pkg) { mutableIntStateOf(store.afmeMethod(pkg)) }
         var factor by remember(pkg) { mutableStateOf(store.afmeFactor(pkg)) }
         var smoothMotion by remember(pkg) { mutableStateOf(store.smoothMotion(pkg)) }
 
@@ -62,6 +63,12 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
                 "2×" to 2,
                 "3×" to 3,
                 "4×" to 4,
+            )
+        }
+        val methodOptions = remember {
+            listOf(
+                "Extrapolate" to 0,
+                "MobFGSR" to 1,
             )
         }
         val factorOptions = remember {
@@ -84,6 +91,20 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
 
         Column(modifier = Modifier.padding(top = 8.dp)) {
             TunerSegmented(
+                label = "Method",
+                options = methodOptions,
+                selected = method,
+                onSelect = {
+                    method = it
+                    store.setAfmeMethod(pkg, it)
+                },
+                accent = accent,
+                enabled = multiplier > 0,
+            )
+        }
+
+        Column(modifier = Modifier.padding(top = 8.dp)) {
+            TunerSegmented(
                 label = stringResource(R.string.tuner_frame_afme_factor),
                 options = factorOptions,
                 selected = factor,
@@ -95,6 +116,13 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
                 enabled = multiplier > 0,
             )
         }
+
+        androidx.compose.material3.Text(
+            text = "Per-game Zygisk layer · restart game after toggling. Avoid enabling on strict anti-cheat online games.",
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
 
         TunerSectionLabel(text = stringResource(R.string.tuner_frame_section_pacing), accent = accent)
         TunerToggleRow(

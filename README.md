@@ -2,63 +2,59 @@
 
 Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/IRedDragonICY/GameSpace) (originally forked from [chaldeaprjkt's GameSpace](https://github.com/chaldeaprjkt/packages_apps_GameSpace) with AxionOS / crDroid enhancements), adapted to run standalone via **Magisk** on **Xiaomi Pad 6S Pro (`sheng`, SM8550 / Adreno 740)** running **AOSPA (Android 14–17 / SDK 34–37)** and compatible custom ROMs.
 
-## Highlights (Phase 1)
+## Highlights (v2.0.0 — Phase 1 + Phase 2)
 
-- **No ROM Rebuild Required:** Ships as a flashable Magisk / KernelSU Next (OverlayFS & NoMount) module (`/system/priv-app/GameSpace` + priv-app permissions whitelist) without `android:sharedUserId="android.uid.system"`.
-- **PixelOS / AOSPA Material You UI:** Adaptive light/dark dynamic color across the Hub & Settings, smooth Material You rounded overlay panels (`28dp`), tonal Quick Settings pills, sleek floating telemetry pills, one-tap tile/app/game removal, and a Reset Defaults option.
-- **Ultra-Low Background Overhead:** Pauses foreground polling completely when the screen is off (`0.00%` screen-off CPU) and uses adaptive idle polling (`2.5s` idle / `1.5s` in-game).
+- **No ROM Rebuild Required:** Ships as a flashable KernelSU Next (OverlayFS & NoMount) / Magisk module (`/system/priv-app/GameSpace` + priv-app permissions whitelist + `/system/lib64/afme` + `zygisk/arm64-v8a.so`) without `android:sharedUserId="android.uid.system"`.
+- **Authentic PixelOS / Android 16–17 Material 3 Expressive UI:**
+  - Wallpaper-derived Material You tonal surfaces (`surfaceContainerLow` / `surfaceContainer` / `surfaceContainerHigh`), 2-column corner-morphing Quick Settings tiles (`16dp` OFF → `24dp` pill ON), iconic `40dp` chunky PixelOS pill brightness bar + Auto-Brightness toggle, and clean Material 3 telemetry cards with live AFME badge & calm `Idle` state.
+  - One-tap removal across overlay tiles (plus Reset Defaults), floating monitors, sidebar quick apps, Game Hub, and clean app uninstall on module removal.
+- **Phase 2 Per-Game Opt-In AFME Frame Generation & SGSR (Zygisk):**
+  - Bundles NDK-compiled `libAFME_layer.so` (GLES/EGL) and `libVkLayer_AFME.so` (Vulkan) from [`IRedDragonICY/afme`](https://github.com/IRedDragonICY/afme) utilizing Snapdragon 8 Gen 2 / Adreno 740 hardware extensions (`glExtrapolateTex2DQCOM`, `glTexEstimateMotionQCOM`, `glShadingRateQCOM`, MobFGSR motion warp, SGSR1 sharpening, Anisotropic Filtering override, and HUD/moving anti-ghost).
+  - Strictly **per-game opt-in** via a Zygisk API v4 loader + root companion reading `/data/adb/gamespace/config.json`: non-opted-in apps immediately unload via `DLCLOSE_MODULE_LIBRARY` with zero footprint, zero hooks, and no `PR_SET_DUMPABLE` side effects.
+- **Ultra-Low Background Overhead:** ~33 MB idle PSS (`<0.3%` RAM), ~0.04% idle screen-on CPU, and `0.00%` screen-off CPU via `ACTION_SCREEN_OFF` polling sleep.
 - **Bypass Charging (`qcom-battery`):** True hardware bypass charging via `/sys/class/qcom-battery/charging_suspend_battery` (with fallback to `input_suspend` / `xm_power`) plus configurable charge wattage / current caps.
-- **Thermal & Performance Control Plane:**
-  - Drives stock Xiaomi `mi_thermald` (`/sys/class/thermal/thermal_message/sconfig`), WALT `sched_boost`, and `power_save/powersave_mode`.
-  - Dynamic 3-cluster SM8550 CPU (`policy0` Silver / `policy3` Gold / `policy7` Prime) + Adreno 740 (`kgsl-3d0`) governor & frequency ceiling/floor tuner (`PerfTuner`).
-  - Integrated **1 Hz custom thermal curve engine** for user-defined per-cluster & GPU temperature/hysteresis curves and backlight caps without needing a custom Rust daemon.
-- **Native `/dev/xiaomi-touch` IOCTL Bridge (`gamespace_touch`):** Compiled ARM64 helper communicating directly with Xiaomi's SM8550 kernel touch driver (`0x40005403` / `0xC2085400`) when HyperOS's AIDL touch HAL is absent, alongside touch sample-rate benchmarking.
-- **Per-Game Graphics & Display Controls:** Native Android `GameManager` render downscale, SurfaceFlinger GPU composition toggle, HBM / DC dimming (`disp_param`), AOSP/vendor color mode switching, and live Diagnostics.
+- **Thermal & Performance Control Plane:** Drives stock Xiaomi `mi_thermald`, WALT `sched_boost`, 3-cluster SM8550 CPU + Adreno 740 DVFS (`PerfTuner`), and a 1 Hz custom thermal curve engine.
+- **Native `/dev/xiaomi-touch` IOCTL Bridge (`gamespace_touch`):** Compiled ARM64 helper communicating directly with Xiaomi's SM8550 kernel touch driver (`0x40005403` / `0xC2085400`).
 
 ## Build via GitHub Actions
 
 Push to `main` (or `sheng-magisk-port`) or run **Actions → Build GameSpace (sheng Magisk Module + APK) → Run workflow**:
 
 - Runs `:app:testDebugUnitTest`
-- Builds `:app:assembleRelease` (`GameSpace-v1.0-sheng.apk`)
-- Compiles `magisk/native/gamespace_touch.c` with Android NDK r27c (`aarch64-linux-android34-clang`)
-- Packages the flashable Magisk module ZIP: **`GameSpace-Sheng-Magisk-v1.0-phase1.zip`**
+- Builds `:app:assembleRelease` (`GameSpace-v2.0.0.apk`)
+- Compiles `gamespace_touch`, `libAFME_layer.so`, `libVkLayer_AFME.so`, and `zygisk/arm64-v8a.so` with Android NDK r27c (`aarch64-linux-android34-clang/++`)
+- Packages the flashable module ZIP: **`GameSpace-Sheng-Magisk-v2.0.0.zip`**
 
-Both the Magisk ZIP and standalone APK are attached as workflow artifacts.
+Both the flashable module ZIP and standalone APK are attached as workflow artifacts.
 
-## Installation (Magisk / KernelSU Next + NoMount)
+## Installation (KernelSU Next + NoMount / Magisk + Zygisk)
 
 1. Download **`GameSpace-Sheng-Magisk-<version>.zip`** from the GitHub Releases or Actions artifacts.
-2. Flash the ZIP in **Magisk** (*Modules → Install from storage*) or **KernelSU Next** (*Modules → `+` → Install*, works with OverlayFS and **NoMount** VFS redirection).
+2. Flash the ZIP in **KernelSU Next** (*Modules → `+` → Install*, works with OverlayFS & **NoMount**) or **Magisk** (*Modules → Install from storage*).
+   - For **Phase 2 AFME / SGSR**, make sure **Zygisk Next** (or Magisk Zygisk) is enabled.
 3. **Reboot** the device.
-4. Grant root access to **GameSpace** (`com.ireddragonicy.gamespace`):
-   - **KernelSU Next:** Open **KernelSU Next → Superuser** and toggle **Game Space** ON.
-   - **Magisk:** Approve the Magisk Superuser prompt on first launch.
-5. Open **Settings → Diagnostics** inside GameSpace to verify all 5 core checks (Root, Monitor Service, AxPlatform, Xiaomi Touch ioctl bridge, and Bypass Charging node).
-   - `service.sh` automatically mirrors the priv-app APK into `/data/app` (`UPDATED_SYSTEM_APP` — ensuring `SystemUI` and `Launcher3` load the icon/notifications even under Zygisk Next unmount), grants Overlay (`SYSTEM_ALERT_WINDOW`), Usage Access (`GET_USAGE_STATS`), `WRITE_SETTINGS`, `POST_NOTIFICATIONS`, Doze whitelist, and starts `GameSpaceService`.
+4. Grant root access to **GameSpace** (`com.ireddragonicy.gamespace`).
+5. Open **Settings → Diagnostics** inside GameSpace to verify all 6 core checks (Root, Monitor Service, AxPlatform, Xiaomi Touch ioctl bridge, Bypass Charging node, and Phase 2 AFME / SGSR Zygisk Layer).
+6. To enable AFME Frame Gen or SGSR for a specific game, open that game's **Per-App Settings → Frame / Graphics** (or in-game **Tuner → Frame / GFX**), choose `2×`/`3×`/`4×` or `SGSR`, and restart the game. **Avoid enabling on strict anti-cheat online competitive titles.**
 
-> **Uninstall Safety:** Removing the module in Magisk runs `uninstall.sh`, which resets `charging_suspend_battery` and `powersave_mode` back to `0` so charging/performance are never left altered.
-
-## Roadmap (Phase 2)
-
-- **Opt-In AFME / SGSR Zygisk Layer (`IRedDragonICY/afme`):** Integrate EGL/Vulkan frame-generation and upscaling layers reading `/data/adb/gamespace/config.json` (already exported by `GameSpacePrefs`), strictly per-game opt-in with an explicit anti-cheat warning for online competitive titles.
+> **Uninstall Safety:** Removing the module runs `uninstall.sh`, which resets `charging_suspend_battery`, `powersave_mode`, and `persist.sys.afme.*` back to `0` and cleans up the `/data/app` mirror cleanly after reboot.
 
 ## Repository Structure
 
-- [`app/`](app/README.md) — Android application (Compose UI, overlay, thermal/perf controller, root & framework bridges)
+- [`app/`](app/README.md) — Android application (PixelOS Material 3 Expressive Compose UI, overlay, thermal/perf controller, root & framework bridges)
 - [`hiddenapi-stubs/`](hiddenapi-stubs/README.md) — `compileOnly` stubs for hidden Android framework APIs
-- [`magisk/`](magisk/README.md) — Magisk module scripts, `module.prop`, and `native/gamespace_touch.c`
-- [`.github/workflows/build.yml`](.github/workflows/build.yml) — CI pipeline producing the Magisk ZIP and APK
+- [`magisk/`](magisk/README.md) — Module scripts, `module.prop`, `native/gamespace_touch.c`, `native/afme/` (EGL & Vulkan layers), and `native/zygisk/` (per-game opt-in Zygisk v4 loader)
+- [`.github/workflows/build.yml`](.github/workflows/build.yml) — CI pipeline producing the flashable ZIP and APK
 
 ## Credits & Acknowledgements
 
 Special thanks to the open-source projects and authors that made this possible:
-- **[IRedDragonICY (GameSpace)](https://github.com/IRedDragonICY/GameSpace):** Compose migration, thermal/perf tuner, custom thermal curves, FPS stats, diagnostics, and touch/GPU tuning architecture.
+- **[IRedDragonICY (GameSpace & AFME)](https://github.com/IRedDragonICY/GameSpace):** Compose migration, thermal/perf tuner, custom thermal curves, FPS stats, diagnostics, and [AFME](https://github.com/IRedDragonICY/afme) EGL/Vulkan frame generation + MobFGSR/SGSR layers.
 - **[Chaldeaprjkt (packages_apps_GameSpace)](https://github.com/chaldeaprjkt/packages_apps_GameSpace):** Original GameSpace implementation.
 - **[AxionOS / AxionAOSP](https://github.com/AxionAOSP):** Sidebar architecture, Material 3 Expressive components, and touch feature reverse engineering.
 - **[crDroid Android Project](https://github.com/crdroidandroid):** UI components and features.
 - **exTHmUI, AOSP-Krypton, Nameless-AOSP, risingOS:** Danmaku notifications and session utilities.
-- **LSPosed (`HiddenApiBypass`)** and **Magisk (topjohnwu):** Runtime hidden API access and systemless priv-app deployment.
+- **LSPosed (`HiddenApiBypass` / Zygisk Next)** and **Magisk (topjohnwu):** Runtime hidden API access, Zygisk API, and systemless deployment.
 
 ## License
 

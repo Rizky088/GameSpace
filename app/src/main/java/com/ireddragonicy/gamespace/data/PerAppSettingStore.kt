@@ -29,6 +29,7 @@ class PerAppSettingStore @Inject constructor(
 ) {
     private companion object {
         const val KEY_AFME_MULTIPLIER = "gamespace_afme_multiplier"
+        const val KEY_AFME_METHOD = "gamespace_afme_method"
         const val KEY_AFME_FACTOR = "gamespace_afme_factor"
         const val KEY_SGSR_MODE = "gamespace_sgsr_mode"
         const val KEY_SMOOTH_MOTION = "gamespace_smooth_motion"
@@ -65,6 +66,9 @@ class PerAppSettingStore @Inject constructor(
 
     private fun legacyDisplayKey(pkg: String) = "game_color_mode_$pkg"
 
+    fun isPhase2LayerArmed(pkg: String): Boolean =
+        afmeMultiplier(pkg) > 0 || sgsrMode(pkg) > 0 || gpuAf(pkg) > 0
+
     // ── AFME ───────────────────────────────────────────────────────
     fun afmeMultiplier(pkg: String): Int =
         PerAppJson.getInt(read(KEY_AFME_MULTIPLIER), pkg, 0)
@@ -74,10 +78,24 @@ class PerAppSettingStore @Inject constructor(
             KEY_AFME_MULTIPLIER,
             PerAppJson.put(read(KEY_AFME_MULTIPLIER), pkg, multiplier.takeIf { it > 0 })
         )
-        setPropSafe("persist.sys.afme.enable", if (multiplier > 0) "1" else "0")
+        val armed = multiplier > 0 || sgsrMode(pkg) > 0 || gpuAf(pkg) > 0
+        setPropSafe("persist.sys.afme.enable", if (armed) "1" else "0")
+        setPropSafe("persist.sys.afme.fg", if (multiplier > 0) "1" else "0")
         if (multiplier > 0) {
             setPropSafe("persist.sys.afme.multiplier", multiplier.toString())
         }
+    }
+
+    /** 0 = QCOM Extrapolate (fast), 1 = MobFGSR Motion Estimation */
+    fun afmeMethod(pkg: String): Int =
+        PerAppJson.getInt(read(KEY_AFME_METHOD), pkg, 0)
+
+    fun setAfmeMethod(pkg: String, method: Int) {
+        write(
+            KEY_AFME_METHOD,
+            PerAppJson.put(read(KEY_AFME_METHOD), pkg, method.takeIf { it > 0 })
+        )
+        setPropSafe("persist.sys.afme.method", if (method == 1) "1" else "0")
     }
 
     fun afmeFactor(pkg: String): String =
@@ -97,9 +115,12 @@ class PerAppSettingStore @Inject constructor(
 
     fun setSgsrMode(pkg: String, mode: Int) {
         write(KEY_SGSR_MODE, PerAppJson.put(read(KEY_SGSR_MODE), pkg, mode.takeIf { it > 0 }))
+        val armed = afmeMultiplier(pkg) > 0 || mode > 0 || gpuAf(pkg) > 0
+        setPropSafe("persist.sys.afme.enable", if (armed) "1" else "0")
         setPropSafe("persist.sys.sgsr.enable", if (mode > 0) "1" else "0")
-        if (mode > 0) {
-            setPropSafe("persist.sys.sgsr.mode", mode.toString())
+        setPropSafe("persist.sys.sgsr.mode", mode.toString())
+        if (mode == 3) {
+            setPropSafe("persist.sys.afme.method", "1")
         }
     }
 
@@ -270,6 +291,8 @@ class PerAppSettingStore @Inject constructor(
     fun setGpuAf(pkg: String, level: Int) {
         write(KEY_GPU_AF, PerAppJson.put(read(KEY_GPU_AF), pkg, level.takeIf { it > 0 }))
         setPropSafe("persist.sys.gamespace.gpu_af", level.toString())
+        setPropSafe("persist.sys.afme.af", level.toString())
+        setPropSafe("persist.sys.afme.enable", if (isPhase2LayerArmed(pkg)) "1" else "0")
         setPropSafe("vendor.gputuning.af", level.toString())
     }
 
@@ -286,6 +309,7 @@ class PerAppSettingStore @Inject constructor(
     fun removeAllForPackage(pkg: String) {
         listOf(
             KEY_AFME_MULTIPLIER,
+            KEY_AFME_METHOD,
             KEY_AFME_FACTOR,
             KEY_SGSR_MODE,
             KEY_SMOOTH_MOTION,

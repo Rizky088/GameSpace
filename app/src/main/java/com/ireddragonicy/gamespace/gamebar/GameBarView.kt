@@ -150,6 +150,7 @@ private fun PillTab(
     pointerModifier: Modifier,
     onTap: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     if (showFps) {
         val thermalReduced = rememberTelemetry().thermalHeadroomReduced
         
@@ -159,9 +160,9 @@ private fun PillTab(
                 .alpha(idleAlpha)
                 .then(pointerModifier)
                 .pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
-                .border(0.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.65f), CircleShape)
                 .clip(CircleShape)
-                .background(Color(0xCC1A1A1A)),
+                .background(scheme.surfaceContainerHigh.copy(alpha = 0.92f)),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -170,15 +171,16 @@ private fun PillTab(
             ) {
                 Text(
                     text = fpsText,
-                    color = Color.White,
+                    color = scheme.onSurface,
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 if (thermalReduced) {
                     Text(
                         text = "THR",
-                        color = Color(0xFFFF9800),
+                        color = scheme.error,
                         fontSize = 7.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         lineHeight = 7.sp,
                     )
                 }
@@ -203,9 +205,9 @@ private fun PillTab(
                     .width(NOTCH_WIDTH_DP.dp)
                     .height(NOTCH_HEIGHT_DP.dp)
                     .alpha(idleAlpha)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.35f), notchShape)
+                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), notchShape)
                     .clip(notchShape)
-                    .background(Color(0xCC1A1A1A)),
+                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.90f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -214,7 +216,7 @@ private fun PillTab(
                         else R.drawable.materialsymbols_ic_chevron_right_rounded_filled
                     ),
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = scheme.primary,
                     modifier = Modifier.size(10.dp),
                 )
             }

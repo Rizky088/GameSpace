@@ -992,6 +992,9 @@ private fun GraphicsTab(vm: PerAppSettingsViewModel) {
 private val AFME_MULT_OPTIONS = listOf(
     0 to "Off", 2 to "2×", 3 to "3×", 4 to "4×",
 )
+private val AFME_METHOD_OPTIONS = listOf(
+    0 to "Extrapolate", 1 to "MobFGSR",
+)
 private val AFME_FACTOR_OPTIONS = listOf(
     "auto" to "Auto", "0.25" to "0.25", "0.33" to "0.33", "0.5" to "0.5",
     "0.67" to "0.67", "0.75" to "0.75", "1.0" to "1.0",
@@ -1003,12 +1006,19 @@ private fun FrameTab(vm: PerAppSettingsViewModel) {
     val factorLabel = AFME_FACTOR_OPTIONS
         .firstOrNull { it.first == vm.afmeFactor }?.second ?: "Auto"
 
-    Section("FRAME GENERATION (AFME)") {
+    Section("FRAME GENERATION (AFME · ZYGISK OPT-IN)") {
         SegmentedRow(
             label = "Multiplier",
             options = AFME_MULT_OPTIONS,
             selected = vm.afmeMultiplier,
             onSelect = vm::updateAfmeMultiplier,
+        )
+        RowDivider()
+        SegmentedRow(
+            label = "Generation engine",
+            options = AFME_METHOD_OPTIONS,
+            selected = vm.afmeMethod,
+            onSelect = vm::updateAfmeMethod,
         )
         RowDivider()
         DropdownRow(
@@ -1031,6 +1041,13 @@ private fun FrameTab(vm: PerAppSettingsViewModel) {
             renderItem = { opt ->
                 Text(text = opt.second, color = MaterialTheme.colorScheme.onSurface)
             },
+        )
+        RowDivider()
+        Text(
+            text = "Only injected into games where AFME, SGSR, or AF is enabled. Restart the game after changing. Avoid enabling on strict anti-cheat competitive games.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
     }
 

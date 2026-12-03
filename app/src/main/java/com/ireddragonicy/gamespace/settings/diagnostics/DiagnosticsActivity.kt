@@ -577,8 +577,22 @@ private fun collectReport(context: Context): DiagReport {
         out.ifEmpty { com.ireddragonicy.gamespace.root.RootShell.exec("getenforce")?.trim() ?: "Unknown" }
     }.getOrDefault("Unknown")
 
-    val servicesOk = listOf(rootOk, monitorOk, axOk, touchOk, bypassOk).count { it }
-    val servicesTotal = 5
+    val afmeEglExists = java.io.File("/system/lib64/afme/libAFME_layer.so").exists()
+    val afmeVkExists = java.io.File("/system/lib64/afme/libVkLayer_AFME.so").exists()
+    val afmeZygiskExists = java.io.File("/data/adb/modules/gamespace_sheng/zygisk/arm64-v8a.so").exists() ||
+        com.ireddragonicy.gamespace.root.RootShell.exec(
+            "[ -f /data/adb/modules/gamespace_sheng/zygisk/arm64-v8a.so ] && echo 1"
+        )?.trim() == "1"
+    val afmeOk = (afmeEglExists || afmeVkExists) && afmeZygiskExists
+    val afmeDetail = when {
+        afmeEglExists && afmeVkExists && afmeZygiskExists -> "EGL + Vulkan (Zygisk)"
+        afmeEglExists || afmeVkExists -> "Layers only (reboot)"
+        afmeZygiskExists -> "Reboot required"
+        else -> "NOT INSTALLED"
+    }
+
+    val servicesOk = listOf(rootOk, monitorOk, axOk, touchOk, bypassOk, afmeOk).count { it }
+    val servicesTotal = 6
 
     val core = Sec("Core Services", Icons.Rounded.Dns).apply {
         status("Root Shell", rootOk, rootDetail)
@@ -586,6 +600,7 @@ private fun collectReport(context: Context): DiagReport {
         status("AxPlatformClient", axOk)
         status("Xiaomi Touch Control", touchOk, touchDetail)
         status("Bypass Charging Node", bypassOk, bypassNode?.substringAfterLast('/') ?: "NONE")
+        status("Phase 2 AFME / SGSR Layer", afmeOk, afmeDetail)
         info("SELinux", selinux)
     }
 

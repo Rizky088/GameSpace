@@ -149,6 +149,7 @@ fun HeaderInfoBar(
     }
     val profileColor = getThermalProfileColor(thermalProfile.value)
 
+    val scheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -156,30 +157,26 @@ fun HeaderInfoBar(
                 animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()
             )
             .background(
-                color = LocalPanelAccent.current.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(16.dp)
+                color = scheme.surfaceContainer.copy(alpha = 0.80f),
+                shape = RoundedCornerShape(22.dp)
             )
-            .border(
-                width = 0.5.dp,
-                color = PanelBorder,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .padding(8.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // ── Game Turbo Header: Time + Battery + Settings ──
+        // ── PixelOS Status Row: Clock · Network · Battery/Bypass Pill · Edit & Settings ──
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = time,
-                style = MaterialTheme.typography.bodyMedium,
-                color = PanelTextSecondary,
-                fontSize = 13.sp
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             
             Spacer(modifier = Modifier.width(8.dp))
-            // Compact Rx/Tx speed badge (Status bar style)
             val rxSpeed = tileRepository.rxSpeedKbps.value
             val txSpeed = tileRepository.txSpeedKbps.value
             
@@ -187,24 +184,24 @@ fun HeaderInfoBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .background(scheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "▼ ${rxSpeed.toInt()}K",
-                    color = Color(0xFF64B5F6),
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "▼${rxSpeed.toInt()}K",
+                    color = scheme.primary,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    lineHeight = 7.sp
+                    lineHeight = 8.sp
                 )
                 Text(
-                    text = "▲ ${txSpeed.toInt()}K",
-                    color = Color(0xFFFF8A65),
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "▲${txSpeed.toInt()}K",
+                    color = scheme.tertiary,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    lineHeight = 7.sp
+                    lineHeight = 8.sp
                 )
             }
 
@@ -224,30 +221,30 @@ fun HeaderInfoBar(
                     ),
                     label = "rec_dot",
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(Color(0xFFFF1744).copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .background(scheme.errorContainer, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(6.dp)
                             .graphicsLayer { alpha = dotAlpha }
-                            .background(Color(0xFFFF1744), CircleShape),
+                            .background(scheme.error, CircleShape),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "REC %02d:%02d".format(minutes, seconds),
-                        color = Color(0xFFFF1744),
-                        fontSize = 10.sp,
+                        color = scheme.onErrorContainer,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             }
 
-            // Screen Recording indicator (game record)
+            // Screen Recording indicator
             val isScreenRecording = tileRepository.screenRecordingActive.value
             if (isScreenRecording) {
                 val screenRecTransition = rememberInfiniteTransition(label = "screen_rec_blink")
@@ -264,29 +261,28 @@ fun HeaderInfoBar(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(Color(0xFFFF1744).copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .background(scheme.errorContainer, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .graphicsLayer { alpha = screenRecDotAlpha }
-                            .background(Color(0xFFFF1744), CircleShape),
+                            .background(scheme.error, CircleShape),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "REC",
-                        color = Color(0xFFFF1744),
-                        fontSize = 10.sp,
+                        color = scheme.onErrorContainer,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
                     )
                 }
             }
 
             Spacer(modifier = Modifier.weight(1f))
-            // Battery with charging bolt, wattage, temp — TAP to toggle bypass charging
-            val t = rememberTelemetry()
+
+            // PixelOS Battery + Bypass Charging Pill (tap to toggle Bypass Charging)
             val bypassEnabled = remember {
                 mutableStateOf(
                     com.ireddragonicy.gamespace.root.GameSpacePrefs.getInt(
@@ -310,23 +306,13 @@ fun HeaderInfoBar(
                 onDispose { com.ireddragonicy.gamespace.root.GameSpacePrefs.removeListener(listener) }
             }
 
-            val bypassBorderColor by animateColorAsState(
-                targetValue = if (bypassEnabled.value) Color(0xFFFF9800) else Color.Transparent,
-                animationSpec = tween(300), label = "bypass_border"
-            )
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .clip(RoundedCornerShape(50))
                     .background(
-                        if (bypassEnabled.value) Color(0xFFFF9800).copy(alpha = 0.08f)
-                        else Color.Transparent,
-                        RoundedCornerShape(6.dp)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = bypassBorderColor.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(6.dp)
+                        if (bypassEnabled.value) Color(0xFFFF9800).copy(alpha = 0.22f)
+                        else scheme.surfaceContainerHigh
                     )
                     .clickable {
                         val newState = !bypassEnabled.value
@@ -337,31 +323,19 @@ fun HeaderInfoBar(
                             if (newState) 1 else 0,
                         )
                     }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .height(20.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                // Charging bolt — always rendered (reserves space) to prevent layout shift
                 val showBolt = t.batteryCharging || bypassEnabled.value
-                val infiniteTransition = rememberInfiniteTransition(label = "bolt_pulse")
-                val boltAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.6f,
-                    targetValue = 1.0f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "bolt_alpha"
-                )
-                val boltColor = if (bypassEnabled.value) Color(0xFFFF9800) else Color(0xFF4CAF50)
-                Icon(
-                    painter = painterResource(R.drawable.materialsymbols_ic_bolt_rounded_filled),
-                    contentDescription = if (bypassEnabled.value) "Bypass Charging" else "Charging",
-                    modifier = Modifier
-                        .size(12.dp)
-                        .graphicsLayer { alpha = if (showBolt) boltAlpha else 0f },
-                    tint = boltColor,
-                )
-                Spacer(modifier = Modifier.width(2.dp))
+                if (showBolt) {
+                    val boltColor = if (bypassEnabled.value) Color(0xFFFFB74D) else Color(0xFF81C995)
+                    Icon(
+                        painter = painterResource(R.drawable.materialsymbols_ic_bolt_rounded_filled),
+                        contentDescription = if (bypassEnabled.value) "Bypass Charging" else "Charging",
+                        modifier = Modifier.size(12.dp),
+                        tint = boltColor,
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                }
                 val batteryIcon = when {
                     t.batteryCapacity >= 90 -> painterResource(R.drawable.materialsymbols_ic_battery_android_full_rounded_filled)
                     t.batteryCapacity >= 70 -> painterResource(R.drawable.materialsymbols_ic_battery_android_4_rounded_filled)
@@ -373,41 +347,33 @@ fun HeaderInfoBar(
                 Icon(
                     painter = batteryIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                     tint = when {
-                        bypassEnabled.value -> Color(0xFFFF9800)
+                        bypassEnabled.value -> Color(0xFFFFB74D)
                         t.batteryCapacity > 20 -> LocalPanelAccent.current
-                        else -> PanelRed
+                        else -> scheme.error
                     },
                 )
+                Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "${t.batteryCapacity}%",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PanelTextPrimary,
-                    fontSize = 12.sp
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurface,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                // Wattage display: +X.XW (charging) / -X.XW (discharging).
-                // batteryPowerW is an unsigned magnitude, so the sign comes from
-                // the (now correct) charging flag.
                 if (t.batteryPowerW != 0f) {
                     val wattText = if (t.batteryCharging)
                         "+%.1fW".format(t.batteryPowerW)
                     else
                         "-%.1fW".format(t.batteryPowerW)
-                    val wattColor = when {
-                        bypassEnabled.value -> Color(0xFFFF9800)
-                        t.batteryCharging -> Color(0xFF4CAF50)
-                        else -> LocalPanelAccent.current.copy(alpha = 0.7f)
-                    }
                     Text(
-                        text = " $wattText",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = wattColor,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = " · $wattText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 9.5.sp,
                     )
                 }
-                // Battery temp with battery-specific thresholds
                 if (t.batteryTempC > 0f) {
                     val battTempColor by animateColorAsState(
                         targetValue = batteryTempColor(t.batteryTempC),
@@ -415,48 +381,49 @@ fun HeaderInfoBar(
                         label = "batt_temp_color"
                     )
                     Text(
-                        text = " %.0f°C".format(t.batteryTempC),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = " %.0f°".format(t.batteryTempC),
+                        style = MaterialTheme.typography.labelSmall,
                         color = battTempColor,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
-                // BYPASS badge when active
                 if (bypassEnabled.value) {
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "BP",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFF9800),
-                        fontSize = 7.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .background(Color(0xFFFF9800).copy(alpha = 0.15f), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 3.dp, vertical = (0.5f).dp),
+                        color = Color(0xFFFFB74D),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
 
-            // Edit Tiles Icon
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = "Edit tiles",
+            // PixelOS Circular Tonal Action Buttons (Edit + Per-App Settings)
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh)
                     .clickable { onEditClick() },
-                tint = PanelTextSecondary,
-            )
-
-            // Per-app Settings gear
-            if (currentGamePackage != null) {
-                Spacer(modifier = Modifier.width(8.dp))
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
-                    painter = painterResource(R.drawable.materialsymbols_ic_settings_rounded_filled),
-                    contentDescription = "Per-app settings",
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit tiles",
+                    modifier = Modifier.size(15.dp),
+                    tint = scheme.onSurfaceVariant,
+                )
+            }
+
+            if (currentGamePackage != null) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh)
                         .clickable {
                             val intent = Intent(context,
                                 PerAppSettingsActivity::class.java).apply {
@@ -465,24 +432,30 @@ fun HeaderInfoBar(
                             }
                             context.startActivity(intent)
                         },
-                    tint = PanelTextSecondary,
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.materialsymbols_ic_settings_rounded_filled),
+                        contentDescription = "Per-app settings",
+                        modifier = Modifier.size(15.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // ── FPS Circle Gauge + CPU/GPU (tap to expand individual graphs) ──
+        // ── PixelOS Material 3 Expressive 3-Card Telemetry Row (CPU · FPS · GPU) ──
         val realHistory by fpsInteractor.realFpsHistory.collectAsState(initial = emptyList())
         val currentFps = realHistory.lastOrNull()?.toInt() ?: 0
+        val isAfme by fpsInteractor.isAfmeActive.collectAsState()
+        val afmeMult by fpsInteractor.afmeMultiplier.collectAsState()
 
         var selectedMetric by remember { mutableStateOf<String?>(null) }
         val selectMetric: (String?) -> Unit = { selectedMetric = it }
 
-        // ── ROG telemetry strip: CPU cell · FPS core · GPU cell ──
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val cpuTColor by animateColorAsState(heatColor(t.cpuHeat), tween(500), "cpu_tc")
@@ -499,6 +472,7 @@ fun HeaderInfoBar(
                 detail2Color = cpuTColor,
                 selected = selectedMetric == "cpu",
                 onClick = { selectMetric(if (selectedMetric == "cpu") null else "cpu") },
+                modifier = Modifier.weight(1f),
             )
             val maxFps by fpsInteractor.dynamicMaxFps.collectAsState()
             val thermalReduced = t.thermalHeadroomReduced
@@ -506,13 +480,16 @@ fun HeaderInfoBar(
                 fps = currentFps,
                 maxFps = maxFps,
                 labelText = if (selectedMetric == "frametime") "FT" else "FPS",
-                throttled = thermalReduced && currentFps < maxFps * 0.9f,
+                throttled = thermalReduced && currentFps > 0 && currentFps < maxFps * 0.85f,
                 accent = LocalPanelAccent.current,
+                selected = selectedMetric == "fps" || selectedMetric == "frametime",
+                afmeBadge = if (isAfme && afmeMult >= 2) "AFME ${afmeMult}×" else null,
                 onClick = {
                     selectMetric(when (selectedMetric) {
                         null -> "fps"; "fps" -> "frametime"; "frametime" -> null; else -> "fps"
                     })
                 },
+                modifier = Modifier.weight(1f),
             )
             val gpuTColor by animateColorAsState(heatColor(t.gpuHeat), tween(500), "gpu_tc")
             TelemetryCell(
@@ -525,67 +502,66 @@ fun HeaderInfoBar(
                 detail2Color = gpuTColor,
                 selected = selectedMetric == "gpu",
                 onClick = { selectMetric(if (selectedMetric == "gpu") null else "gpu") },
+                modifier = Modifier.weight(1f),
             )
         }
 
-        // ── RAM Usage — ultra compact inline bar ──
-        val accentColor = MaterialTheme.colorScheme.primary
+        // ── Material 3 Expressive Rounded RAM Bar ──
+        val accentColor = LocalPanelAccent.current
         val ramRatio by animateFloatAsState(
             targetValue = t.ramPct / 100f,
-            animationSpec = tween(500), label = "ram_bar",
+            animationSpec = tween(400), label = "ram_bar",
         )
         val ramBarColor by animateColorAsState(
             targetValue = when {
-                t.ramPct > 90f -> Color(0xFFD32F2F)
-                t.ramPct > 75f -> Color(0xFFFFA000)
+                t.ramPct > 90f -> scheme.error
+                t.ramPct > 75f -> Color(0xFFFFB74D)
                 else -> accentColor
             },
-            animationSpec = tween(500), label = "ram_color",
+            animationSpec = tween(400), label = "ram_color",
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 painter = painterResource(R.drawable.materialsymbols_ic_memory_rounded_filled),
                 contentDescription = null,
-                modifier = Modifier.size(10.dp),
-                tint = ramBarColor.copy(alpha = 0.6f),
+                modifier = Modifier.size(14.dp),
+                tint = ramBarColor,
             )
             Box(
-                modifier = Modifier.weight(1f).height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Color.White.copy(alpha = 0.06f)),
+                modifier = Modifier.weight(1f).height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(scheme.surfaceContainerHighest),
             ) {
                 Box(
                     modifier = Modifier.fillMaxHeight()
                         .fillMaxWidth(ramRatio.coerceIn(0f, 1f))
-                        .clip(RoundedCornerShape(1.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(ramBarColor),
                 )
             }
             Text(
                 text = if (t.swapTotalGb > 0.1f)
-                    "%.1f/%.0fG · SWAP %.1f/%.0fG".format(
-                        t.ramUsedGb, t.ramTotalGb, t.swapUsedGb, t.swapTotalGb,
+                    "%.1f/%.0fG · Swap %.1fG".format(
+                        t.ramUsedGb, t.ramTotalGb, t.swapUsedGb,
                     )
-                else "%.1f/%.0fG".format(t.ramUsedGb, t.ramTotalGb),
-                color = PanelTextSecondary,
-                fontSize = 8.sp,
+                else "%.1f/%.0f GB".format(t.ramUsedGb, t.ramTotalGb),
+                color = scheme.onSurfaceVariant,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
             )
         }
 
-        // ── Thermal Profile + Display Style — 1 row side-by-side (compact) ──
+        // ── PixelOS Controls Row: Profile · Display · Monitors · Tuner ──
         val thermalProfile = rememberThermalProfile(currentGamePackage)
         val profiles = rememberThermalProfiles()
         val gamingProfileIndices = setOf(0, 2, 3, 4, 5, 6, 7, 16)
         val relevantProfiles = profiles.filter { it.isCustom || it.index in gamingProfileIndices }
         val currentProfileName = relevantProfiles.find { it.index == thermalProfile.value }?.name ?: "Auto"
-        val profileColor = getThermalProfileColor(thermalProfile.value)
 
-        // Display style state
         val store = remember { PerAppSettingStore(context) }
         val displayMode = remember(currentGamePackage) {
             mutableIntStateOf(currentGamePackage?.let { store.displayStyle(it) } ?: 0)
@@ -599,73 +575,73 @@ fun HeaderInfoBar(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // ── Left: Thermal Profile compact pill ──
+            // Left: Thermal Profile PixelOS pill
             Box(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(28.dp)
-                        .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(scheme.surfaceContainerHigh)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             thermalExpanded = true
                         }
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = getProfileIcon(thermalProfile.value, currentProfileName),
                         contentDescription = null,
-                        modifier = Modifier.size(12.dp),
-                        tint = profileColor,
+                        modifier = Modifier.size(15.dp),
+                        tint = LocalPanelAccent.current,
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = currentProfileName,
-                        color = profileColor,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         painter = painterResource(R.drawable.materialsymbols_ic_chevron_right_rounded_filled),
                         contentDescription = null,
-                        modifier = Modifier.size(10.dp)
+                        modifier = Modifier.size(12.dp)
                             .graphicsLayer { rotationZ = if (thermalExpanded) -90f else 90f },
-                        tint = PanelTextSecondary.copy(alpha = 0.5f),
+                        tint = scheme.onSurfaceVariant,
                     )
                 }
 
                 DropdownMenu(
                     expanded = thermalExpanded,
                     onDismissRequest = { thermalExpanded = false },
-                    modifier = Modifier.width(140.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = PanelCardBg
+                    modifier = Modifier.width(156.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = scheme.surfaceContainerHigh
                 ) {
                     relevantProfiles.forEach { entry ->
                         val isSelected = entry.index == thermalProfile.value
-                        val entryColor = getThermalProfileColor(entry.index)
                         DropdownMenuItem(
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = getProfileIcon(entry.index, entry.name),
                                         contentDescription = null,
-                                        modifier = Modifier.size(10.dp),
-                                        tint = if (isSelected) Color.Black else entryColor,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (isSelected) scheme.onPrimaryContainer else LocalPanelAccent.current,
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = entry.name,
-                                        color = if (isSelected) Color.Black else PanelTextPrimary,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                 }
                             },
@@ -677,62 +653,65 @@ fun HeaderInfoBar(
                                 }
                                 thermalExpanded = false
                             },
-                            modifier = Modifier.background(
-                                if (isSelected) entryColor.copy(alpha = 0.9f) else Color.Transparent,
-                                RoundedCornerShape(8.dp)
-                            ).height(30.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(
+                                    if (isSelected) scheme.primaryContainer else Color.Transparent,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .height(36.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                         )
                     }
                 }
             }
 
-            // ── Right: Display Style compact pill ──
+            // Right: Display Style PixelOS pill
             Box(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(28.dp)
-                        .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(scheme.surfaceContainerHigh)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             displayExpanded = true
                         }
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         painter = painterResource(currentDisplayIcon),
                         contentDescription = null,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(15.dp),
                         tint = LocalPanelAccent.current,
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = currentDisplayLabel,
-                        color = LocalPanelAccent.current,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         painter = painterResource(R.drawable.materialsymbols_ic_chevron_right_rounded_filled),
                         contentDescription = null,
-                        modifier = Modifier.size(10.dp)
+                        modifier = Modifier.size(12.dp)
                             .graphicsLayer { rotationZ = if (displayExpanded) -90f else 90f },
-                        tint = PanelTextSecondary.copy(alpha = 0.5f),
+                        tint = scheme.onSurfaceVariant,
                     )
                 }
 
                 DropdownMenu(
                     expanded = displayExpanded,
                     onDismissRequest = { displayExpanded = false },
-                    modifier = Modifier.width(140.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = PanelCardBg
+                    modifier = Modifier.width(156.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = scheme.surfaceContainerHigh
                 ) {
                     colorModes.forEach { mode ->
                         val isSelected = displayMode.value == mode.id
@@ -742,15 +721,15 @@ fun HeaderInfoBar(
                                     Icon(
                                         painter = painterResource(mode.iconRes),
                                         contentDescription = null,
-                                        modifier = Modifier.size(10.dp),
-                                        tint = if (isSelected) Color.Black else PanelTextPrimary,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (isSelected) scheme.onPrimaryContainer else LocalPanelAccent.current,
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = mode.label,
-                                        color = if (isSelected) Color.Black else PanelTextPrimary,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                 }
                             },
@@ -762,17 +741,20 @@ fun HeaderInfoBar(
                                 }
                                 displayExpanded = false
                             },
-                            modifier = Modifier.background(
-                                if (isSelected) LocalPanelAccent.current.copy(alpha = 0.9f) else Color.Transparent,
-                                RoundedCornerShape(8.dp)
-                            ).height(30.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(
+                                    if (isSelected) scheme.primaryContainer else Color.Transparent,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .height(36.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                         )
                     }
                 }
             }
 
-            // ── Monitors Dropdown ──
+            // Monitors Dropdown (36dp circular tonal pill)
             var monitorExpanded by remember { mutableStateOf(false) }
             val monSettings = tileRepository.monitorSettings
             val monOverlay = tileRepository.monitorOverlayManager
@@ -780,8 +762,9 @@ fun HeaderInfoBar(
             Box(modifier = Modifier.wrapContentWidth()) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             monitorExpanded = true
@@ -792,7 +775,7 @@ fun HeaderInfoBar(
                         painter = painterResource(R.drawable.ic_fps),
                         contentDescription = "Monitors",
                         tint = LocalPanelAccent.current,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
 
@@ -800,9 +783,9 @@ fun HeaderInfoBar(
                     DropdownMenu(
                         expanded = monitorExpanded,
                         onDismissRequest = { monitorExpanded = false },
-                        modifier = Modifier.width(170.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = PanelCardBg
+                        modifier = Modifier.width(184.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = scheme.surfaceContainerHigh
                     ) {
                         // Ghost Mode
                         DropdownMenuItem(

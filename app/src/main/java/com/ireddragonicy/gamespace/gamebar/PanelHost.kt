@@ -152,17 +152,16 @@ private fun GamePanelCardInner(
     maxHeight: Dp = Dp.Unspecified,
 ) {
 
-    val panelWidth = 320.dp
+    val panelWidth = 348.dp
     var headerExpanded by remember { mutableStateOf(false) }
     val time = rememberCurrentTime()
 
-    // Game Turbo style: dark glassmorphism card
+    // PixelOS / Material 3 Expressive Quick Settings card host
     Box(
         modifier = Modifier
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
             .width(panelWidth)
             .wrapContentHeight()
-            .background(LocalPanelAccent.current.copy(alpha = 0.05f), chamferShape())
     ) {
         GamePanelContent(
             apps = apps, headerExpanded = headerExpanded,
@@ -210,8 +209,8 @@ fun GamePanelContent(
             .fillMaxWidth()
             .heightIn(max = resolvedMaxHeight)
             .verticalScroll(scrollState)
-            .padding(top = if (isEditing) 4.dp else 6.dp, start = 12.dp, bottom = 6.dp, end = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(top = if (isEditing) 6.dp else 12.dp, start = 14.dp, bottom = 12.dp, end = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (tileRepository.showPingDetails.value) {
             PingDetailsPanel(

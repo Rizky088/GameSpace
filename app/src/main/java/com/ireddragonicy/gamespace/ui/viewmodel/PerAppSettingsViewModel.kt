@@ -75,6 +75,10 @@ class PerAppSettingsViewModel @Inject constructor(
     var afmeMultiplier by mutableIntStateOf(0)
         private set
 
+    // AFME Generation method (per-game: 0=QCOM Extrapolate, 1=MobFGSR Motion)
+    var afmeMethod by mutableIntStateOf(0)
+        private set
+
     // AFME Extrapolation factor override (per-game: "auto", "0.25", "0.33", "0.5", "0.67", "0.75", "1.0")
     var afmeFactor by mutableStateOf("auto")
         private set
@@ -258,6 +262,7 @@ class PerAppSettingsViewModel @Inject constructor(
         gpuComposition = store.gpuComposition(pkg)
         resolution = store.resolution(pkg)
         afmeMultiplier = store.afmeMultiplier(pkg)
+        afmeMethod = store.afmeMethod(pkg)
         afmeFactor = store.afmeFactor(pkg)
         sgsrMode = store.sgsrMode(pkg)
         smoothMotionEnabled = store.smoothMotion(pkg)
@@ -379,6 +384,11 @@ class PerAppSettingsViewModel @Inject constructor(
     fun updateAfmeMultiplier(multiplier: Int) {
         afmeMultiplier = multiplier
         store.setAfmeMultiplier(packageName, multiplier)
+    }
+
+    fun updateAfmeMethod(method: Int) {
+        afmeMethod = method
+        store.setAfmeMethod(packageName, method)
     }
 
     val afmeFactorOptions = listOf(
