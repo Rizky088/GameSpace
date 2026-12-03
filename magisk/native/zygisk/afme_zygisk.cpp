@@ -21,6 +21,7 @@
  *         inside libEGL.so & libvulkan.so so layers load cleanly on user builds
  *         without setting PR_SET_DUMPABLE.
  */
+#include <sys/types.h>
 #include "zygisk.hpp"
 
 #include <android/log.h>
