@@ -747,21 +747,21 @@ fun MonitorsTab(tileRepository: TileRepository) {
         Text("Active Overlays", style = MaterialTheme.typography.labelMedium, color = LocalPanelAccent.current, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Column(modifier = Modifier.background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
-            SettingToggleRow("Classical Monitor", settings.isClassicalMonitorEnabled) {
+            SettingToggleRow("Classical Monitor", settings.isClassicalMonitorEnabled, onCheckedChange = {
                 settings.isClassicalMonitorEnabled = it; refreshOverlays()
-            }
-            SettingToggleRow("Mini Pill Monitor", settings.isMiniMonitorEnabled) {
+            })
+            SettingToggleRow("Mini Pill Monitor", settings.isMiniMonitorEnabled, onCheckedChange = {
                 settings.isMiniMonitorEnabled = it; refreshOverlays()
-            }
-            SettingToggleRow("Temperature Monitor", settings.isTempMonitorEnabled) {
+            })
+            SettingToggleRow("Temperature Monitor", settings.isTempMonitorEnabled, onCheckedChange = {
                 settings.isTempMonitorEnabled = it; refreshOverlays()
-            }
-            SettingToggleRow("Processes Monitor", settings.isProcessesMonitorEnabled) {
+            })
+            SettingToggleRow("Processes Monitor", settings.isProcessesMonitorEnabled, onCheckedChange = {
                 settings.isProcessesMonitorEnabled = it; refreshOverlays()
-            }
-            SettingToggleRow("Lock Position (Touch-Through)", settings.isPinned) {
+            })
+            SettingToggleRow("Lock Position (Touch-Through)", settings.isPinned, onCheckedChange = {
                 settings.isPinned = it; refreshOverlays()
-            }
+            })
         }
 
         Spacer(Modifier.height(14.dp))
