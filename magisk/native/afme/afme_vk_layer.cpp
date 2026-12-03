@@ -2458,10 +2458,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_vkQueuePresentKHR(
         }
     }
 
-    // Re-calibrate the vsync grid occasionally — the panel can switch modes
-    // mid-session (dynamic refresh, Battery Saver vote down, etc.)
+    // Re-calibrate the vsync grid — fast (~1s) during early frames or passthrough
+    // so GameSpace's automatic 90Hz→144Hz AFME headroom boost engages immediately,
+    // and every 600 frames (~10s) once generating.
+    const bool fastRecal = (fc < 600 || !ctx.hasPrevFrame) && (fc % 60) == 59;
     if (ctx.hasDisplayTiming && next_vkGetRefreshCycleDurationGOOGLE &&
-        (fc % 600) == 599) {
+        (fastRecal || (fc % 600) == 599)) {
         VkRefreshCycleDurationGOOGLE dur = {};
         if (next_vkGetRefreshCycleDurationGOOGLE(ctx.device, ctx.swapchain, &dur)
                 == VK_SUCCESS &&

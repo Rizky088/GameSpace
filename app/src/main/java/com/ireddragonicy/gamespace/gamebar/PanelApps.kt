@@ -124,6 +124,7 @@ fun VerticalAppSidebar(
     onKeyboardFocusChanged: (Boolean) -> Unit = {},
     isBubbleMode: Boolean = false,
     onToggleBubbleMode: (Boolean) -> Unit = {},
+    onAppLaunched: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
@@ -375,6 +376,7 @@ fun VerticalAppSidebar(
                                             } else {
                                                 launchAppInFreeformMode(context, app.packageName)
                                             }
+                                            onAppLaunched()
                                         }
                                     },
                                     onLongClick = { isEditing = !isEditing }
@@ -815,9 +817,16 @@ fun QuickStartAppIcon(
 
 fun launchAppInBubbleMode(context: Context, packageName: String) {
     try {
+        val callerToken = android.app.PendingIntent.getBroadcast(
+            context.applicationContext,
+            0,
+            android.content.Intent("com.ireddragonicy.gamespace.BUBBLE_TOKEN"),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
         // Primary: Android 17 native Bubble Bar via Launcher3 Bubble Bridge (SystemUiProxy.showAppBubble)
         val launcherIntent = android.content.Intent("com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE").apply {
             putExtra("package_name", packageName)
+            putExtra("caller_token", callerToken)
             setPackage("com.android.launcher3")
         }
         context.sendBroadcast(launcherIntent)
@@ -825,6 +834,7 @@ fun launchAppInBubbleMode(context: Context, packageName: String) {
         // Fallback for custom ROMs that handle ACTION_SHOW_APP_BUBBLE directly in SystemUI
         val sysuiIntent = android.content.Intent("com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE").apply {
             putExtra("package_name", packageName)
+            putExtra("caller_token", callerToken)
             setPackage("com.android.systemui")
         }
         context.sendBroadcast(sysuiIntent)

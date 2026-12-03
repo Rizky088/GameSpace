@@ -95,6 +95,10 @@ class AppSettings @Inject constructor(private val context: Context) {
     var fpsGraphEnabled: Boolean
         get() = db.getBoolean(KEY_FPS_GRAPH_ENABLED, true)
         set(value) = db.edit().putBoolean(KEY_FPS_GRAPH_ENABLED, value).apply()
+
+    var mediaPlayerEnabled: Boolean
+        get() = db.getBoolean(KEY_MEDIA_PLAYER_ENABLED, true)
+        set(value) = db.edit().putBoolean(KEY_MEDIA_PLAYER_ENABLED, value).apply()
         
     var quickStartApps: String
         get() = db.getString(KEY_QUICK_START_APPS, "") ?: ""
@@ -147,6 +151,7 @@ class AppSettings @Inject constructor(private val context: Context) {
         const val KEY_QUICK_TOGGLE_ORDER = "quick_toggle_order"
         const val KEY_BRIGHTNESS_ENABLED = "brightness_enabled"
         const val KEY_FPS_GRAPH_ENABLED = "fps_graph_enabled"
+        const val KEY_MEDIA_PLAYER_ENABLED = "media_player_enabled"
         const val KEY_QUICK_START_APPS = "quick_start_apps"
         const val KEY_CALL_OVERLAY_ENABLED = "call_overlay_enabled"
         const val KEY_ICON_IDLE_ALPHA = "gamespace_icon_idle_alpha"

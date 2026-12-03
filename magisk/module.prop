@@ -1,6 +1,6 @@
 id=gamespace_sheng
 name=GameSpace Next Gen (Xiaomi Pad 6S Pro)
-version=v2.0.1
-versionCode=201
+version=v2.0.2
+versionCode=202
 author=Rizky088 (upstream: IRedDragonICY, Chaldeaprjkt, crDroid, AxionOS)
 description=PixelOS-styled GameSpace module (KernelSU Next / Magisk + Zygisk) for Xiaomi Pad 6S Pro (sheng / AOSPA) with Phase 2 per-game opt-in AFME Frame Gen & SGSR EGL/Vulkan layers, qcom-battery bypass charging, thermal/CPU/GPU tuner, GameManager downscale, and /dev/xiaomi-touch ioctl bridge.

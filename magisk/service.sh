@@ -52,12 +52,13 @@ if [ -f "$PRIV_APK" ]; then
   fi
 fi
 
-# Grant required overlay, usage-stats, settings, and notification permissions
+# Grant required overlay, usage-stats, settings, notification, and media listener permissions
 appops set "$PKG" SYSTEM_ALERT_WINDOW allow </dev/null >/dev/null 2>&1
 appops set "$PKG" GET_USAGE_STATS allow </dev/null >/dev/null 2>&1
 appops set "$PKG" WRITE_SETTINGS allow </dev/null >/dev/null 2>&1
 pm grant "$PKG" android.permission.POST_NOTIFICATIONS </dev/null >/dev/null 2>&1
 pm grant "$PKG" android.permission.READ_PHONE_STATE </dev/null >/dev/null 2>&1
+/system/bin/cmd notification allow_listener "$PKG/$PKG.gamebar.DanmakuServiceListener" </dev/null >/dev/null 2>&1
 
 # Exempt GameSpace from Doze so foreground game monitor and thermal loop stay alive
 dumpsys deviceidle whitelist +"$PKG" </dev/null >/dev/null 2>&1

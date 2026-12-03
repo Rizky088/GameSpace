@@ -4,6 +4,7 @@
  */
 package com.ireddragonicy.gamespace.bridge;
 
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -31,7 +32,8 @@ public final class LauncherBubbleBridge {
     public static final String ACTION_SHOW_APP_BUBBLE =
             "com.ireddragonicy.gamespace.ACTION_SHOW_APP_BUBBLE";
     public static final String EXTRA_PACKAGE = "package_name";
-    private static final String PERM_CALLER = "android.permission.MANAGE_ACTIVITY_TASKS";
+    public static final String EXTRA_CALLER_TOKEN = "caller_token";
+    private static final String ALLOWED_CALLER_PKG = "com.ireddragonicy.gamespace";
 
     private static final AtomicBoolean sInstalled = new AtomicBoolean(false);
 
@@ -52,6 +54,13 @@ public final class LauncherBubbleBridge {
                     if (intent == null || !ACTION_SHOW_APP_BUBBLE.equals(intent.getAction())) {
                         return;
                     }
+                    // Verify caller identity via AMS-authenticated PendingIntent token
+                    PendingIntent token = intent.getParcelableExtra(
+                            EXTRA_CALLER_TOKEN, PendingIntent.class);
+                    if (token == null || !ALLOWED_CALLER_PKG.equals(token.getCreatorPackage())) {
+                        Log.w(TAG, "Rejected unauthorized bubble request");
+                        return;
+                    }
                     final String pkg = intent.getStringExtra(EXTRA_PACKAGE);
                     if (pkg == null || pkg.isEmpty()) return;
                     mainHandler.post(new Runnable() {
@@ -63,7 +72,7 @@ public final class LauncherBubbleBridge {
                 }
             };
             IntentFilter filter = new IntentFilter(ACTION_SHOW_APP_BUBBLE);
-            ctx.registerReceiver(receiver, filter, PERM_CALLER, mainHandler, Context.RECEIVER_EXPORTED);
+            ctx.registerReceiver(receiver, filter, null, mainHandler, Context.RECEIVER_EXPORTED);
             Log.i(TAG, "Android 17 Bubble bridge registered in " + ctx.getPackageName());
         } catch (Throwable t) {
             sInstalled.set(false);

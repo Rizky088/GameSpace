@@ -182,8 +182,12 @@ class TileRepository @Inject constructor(
 
     val isBrightnessVisible: MutableState<Boolean> = mutableStateOf(appSettings.brightnessEnabled)
     val isFpsGraphVisible: MutableState<Boolean> = mutableStateOf(appSettings.fpsGraphEnabled)
+    val isMediaPlayerVisible: MutableState<Boolean> = mutableStateOf(appSettings.mediaPlayerEnabled)
     val isBlurEnabled: MutableState<Boolean> = mutableStateOf(appSettings.enableBlur)
     val blurRadius: MutableState<Int> = mutableStateOf(appSettings.blurRadius)
+
+    /** Callback set by GameSidebar to dismiss panel overlay when opening a Bubble/Freeform app */
+    var onRequestDismissPanel: (() -> Unit)? = null
 
     /** Floating Monitor Overlay */
     var monitorSettings: com.ireddragonicy.gamespace.gamebar.monitor.MonitorSettings? = null
@@ -273,6 +277,11 @@ class TileRepository @Inject constructor(
     fun setFpsGraphEnabled(enabled: Boolean) {
         isFpsGraphVisible.value = enabled
         appSettings.fpsGraphEnabled = enabled
+    }
+
+    fun setMediaPlayerEnabled(enabled: Boolean) {
+        isMediaPlayerVisible.value = enabled
+        appSettings.mediaPlayerEnabled = enabled
     }
 
     private fun saveTileOrder() {
@@ -675,9 +684,25 @@ class TileRepository @Inject constructor(
                 label = context.getString(R.string.tile_afme),
                 icon = R.drawable.materialsymbols_ic_auto_awesome_rounded_filled,
                 state = afmeState,
-                setter = {
-                    com.ireddragonicy.gamespace.root.RootShell.setPropAsync("persist.sys.afme.enable", if (it) "1" else "0")
-                    afmeState.value = it
+                setter = { enabled ->
+                    afmeState.value = enabled
+                    val pkg = currentGamePackage
+                    if (pkg != null) {
+                        val store = com.ireddragonicy.gamespace.data.PerAppSettingStore(context)
+                        val mult = if (enabled) store.afmeMultiplier(pkg).takeIf { it >= 2 } ?: 2 else 0
+                        store.setAfmeMultiplier(pkg, mult)
+                        if (enabled) {
+                            Toast.makeText(
+                                context,
+                                "AFME ${mult}× armed — restart game to apply",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    } else {
+                        com.ireddragonicy.gamespace.root.RootShell.setPropAsync(
+                            "persist.sys.afme.enable", if (enabled) "1" else "0"
+                        )
+                    }
                 }
             )
         )

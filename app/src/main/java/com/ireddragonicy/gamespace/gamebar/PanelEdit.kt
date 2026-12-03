@@ -348,6 +348,12 @@ fun TileEditPanel(
                     )
 
                     SettingToggleRow(
+                        title = "Music Player",
+                        checked = tileRepository.isMediaPlayerVisible.value,
+                        onCheckedChange = { tileRepository.setMediaPlayerEnabled(it) }
+                    )
+
+                    SettingToggleRow(
                         title = "Glassmorphism Blur",
                         checked = tileRepository.isBlurEnabled.value,
                         onCheckedChange = { tileRepository.setBlurEnabled(it) }

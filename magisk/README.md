@@ -9,7 +9,7 @@ Packages GameSpace Next Gen as a privileged systemless module for **Magisk** and
 | `module.prop` | Magisk module metadata (`id=gamespace_sheng`) |
 | `customize.sh` | Installer checks (ARM64, API ≥ 34), permissions, and hardware probe output |
 | `post-fs-data.sh` | Early boot hook: creates `/data/adb/gamespace` and sets `persist.sys.battery_bypass_supported=1` when a bypass node exists |
-| `service.sh` | Late boot hook: mirrors the priv-app APK into `/data/app` (`UPDATED_SYSTEM_APP`) so SystemUI & Launcher3 work cleanly under Zygisk Next / DenyList unmount, grants overlay/usage/settings/notification permissions, adds Doze whitelist, and starts `GameSpaceService` |
+| `service.sh` | Late boot hook: mirrors the priv-app APK into `/data/app` (`UPDATED_SYSTEM_APP`) so SystemUI & Launcher3 work cleanly under Zygisk Next / DenyList unmount, grants overlay/usage/settings/notification + `DanmakuServiceListener` media listener permissions, adds Doze whitelist, and starts `GameSpaceService` |
 | `uninstall.sh` | Safety cleanup: restores bypass charging, powersave, and AFME/SGSR props to `0`, removes `/data/adb/gamespace`, and uninstalls the `/data/app` mirror cleanly after reboot |
 | `native/gamespace_touch.c` | ARM64 CLI ioctl bridge for `/dev/xiaomi-touch` (SM8550 kernel ABI: `0x40005403`, `0xC2085400`, 520-byte `xiaomi_touch_common_data`) |
 | `native/afme/` | Upstream [`IRedDragonICY/afme`](https://github.com/IRedDragonICY/afme) C++ GLES/EGL (`libAFME_layer.so`) and Vulkan (`libVkLayer_AFME.so`) frame-generation + MobFGSR + SGSR1 + AF + Color Filter layers with NDK compat headers |

@@ -196,12 +196,22 @@ fun PanelContent(
                 boxWindowWidth = it.size.width.toFloat()
             }
     ) {
+        val context = LocalContext.current
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (tileRepository.isBrightnessVisible.value) {
                 BrightnessSlider(interactor = interactor)
+            }
+
+            if (tileRepository.isMediaPlayerVisible.value) {
+                MediaPlayerBar(
+                    onOpenAppInBubble = { pkg ->
+                        launchAppInBubbleMode(context, pkg)
+                        tileRepository.onRequestDismissPanel?.invoke()
+                    },
+                )
             }
 
             // ── Quick Toggles — PixelOS Material You pill strip ──

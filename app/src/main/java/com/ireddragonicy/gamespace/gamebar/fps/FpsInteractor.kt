@@ -65,9 +65,14 @@ class FpsInteractor @Inject constructor(private val context: Context) {
     val afmeMultiplier: StateFlow<Int> get() = _afmeMultiplier
 
     @Suppress("DEPRECATION")
-    val maxRefreshRate: Float by lazy {
-        runCatching { wm.defaultDisplay?.mode?.refreshRate }.getOrNull() ?: 144f
-    }
+    val maxRefreshRate: Float
+        get() = runCatching {
+            val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            display?.supportedModes?.maxOfOrNull { it.refreshRate }
+                ?: display?.mode?.refreshRate
+                ?: wm.defaultDisplay?.mode?.refreshRate
+        }.getOrNull() ?: 144f
 
     private val historySize = 100
     private val realBuffer = ArrayDeque<Float>(historySize)
@@ -78,6 +83,8 @@ class FpsInteractor @Inject constructor(private val context: Context) {
 
     @Volatile private var lastCallbackAtMs = 0L
     private var sfFallbackJob: Job? = null
+    @Volatile private var drmFpsNode: String? = null
+    @Volatile private var drmFpsProbed = false
 
     private val fpsCallback = object : TaskFpsCallback() {
         override fun onFpsReported(fps: Float) {
@@ -104,12 +111,14 @@ class FpsInteractor @Inject constructor(private val context: Context) {
                         .start()
                     proc.inputStream.bufferedReader().forEachLine { line ->
                         val m = AFME_STATS_RE.find(line) ?: return@forEachLine
-                        layerStats = Triple(
-                            m.groupValues[1].toInt(),
-                            m.groupValues[2].toInt(),
-                            m.groupValues[3].toInt()
-                        )
+                        val real = m.groupValues[1].toInt()
+                        val gen = m.groupValues[2].toInt()
+                        val total = m.groupValues[3].toInt()
+                        layerStats = Triple(real, gen, total)
                         layerStatsAtMs = SystemClock.uptimeMillis()
+                        if (total > 0) {
+                            fpsFlow.tryEmit(total.toFloat())
+                        }
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("FpsInteractor", "AFME stats reader died: ${e.message}")
@@ -127,9 +136,13 @@ class FpsInteractor @Inject constructor(private val context: Context) {
             fpsFlow
                 .sample(500)
                 .collect { reportedFps ->
-                    val afmeOn = runCatching {
+                    val nowMs = SystemClock.uptimeMillis()
+                    val stats = layerStats
+                    val freshAfmeStats = stats != null && (nowMs - layerStatsAtMs) < 3000L
+                    val afmePropOn = runCatching {
                         SystemProperties.getBoolean("persist.sys.afme.enable", false)
                     }.getOrDefault(false)
+                    val afmeOn = afmePropOn || (freshAfmeStats && stats != null && stats.second > 0)
                     val mult = runCatching {
                         SystemProperties.getInt("persist.sys.afme.multiplier", 2)
                     }.getOrDefault(2).coerceIn(2, 4)
@@ -141,20 +154,10 @@ class FpsInteractor @Inject constructor(private val context: Context) {
                     val genFps: Float
                     val totalFps: Float
 
-                    if (afmeOn) {
-                        val stats = layerStats
-                        val fresh = stats != null &&
-                            SystemClock.uptimeMillis() - layerStatsAtMs < 3000L
-
-                        if (fresh && stats != null && stats.third > 0) {
-                            realFps = stats.first.toFloat()
-                            genFps = stats.second.toFloat().coerceAtLeast(0f)
-                            totalFps = stats.third.toFloat()
-                        } else {
-                            totalFps = reportedFps
-                            realFps = reportedFps
-                            genFps = 0f
-                        }
+                    if (afmeOn && freshAfmeStats && stats != null && stats.third > 0) {
+                        realFps = stats.first.toFloat()
+                        genFps = stats.second.toFloat().coerceAtLeast(0f)
+                        totalFps = stats.third.toFloat()
                     } else {
                         realFps = reportedFps
                         genFps = 0f
@@ -191,7 +194,7 @@ class FpsInteractor @Inject constructor(private val context: Context) {
         } else {
             false
         }
-        startSurfaceFlingerFallback(immediate = !registered)
+        startHardwareFpsFallback(immediate = !registered)
     }
 
     fun dispose() {
@@ -200,34 +203,45 @@ class FpsInteractor @Inject constructor(private val context: Context) {
         FrameworkCompat.unregisterTaskFpsCallback(wm, fpsCallback)
     }
 
+    private fun resolveDrmFpsNode(): String? {
+        if (drmFpsProbed) return drmFpsNode
+        drmFpsProbed = true
+        val candidates = listOf(
+            "/sys/devices/platform/soc/ae00000.qcom,mdss_mdp/drm/card0/card0-sde-crtc-0/measured_fps",
+            "/sys/class/drm/card0-sde-crtc-0/measured_fps",
+            "/sys/class/drm/sde-crtc-0/measured_fps",
+            "/sys/class/graphics/fb0/measured_fps",
+        )
+        for (path in candidates) {
+            if (com.ireddragonicy.gamespace.thermal.KernelNodeIO.exists(path)) {
+                drmFpsNode = path
+                return path
+            }
+        }
+        return null
+    }
+
     /**
-     * RootShell SurfaceFlinger FPS fallback when TaskFpsCallback is unavailable
-     * or silent on non-system-UID ROMs.
+     * Hardware DRM CRTC measured_fps fallback (Qualcomm SDE) when TaskFpsCallback
+     * is unavailable or silent on non-system-UID builds.
      */
-    private fun startSurfaceFlingerFallback(immediate: Boolean) {
+    private fun startHardwareFpsFallback(immediate: Boolean) {
         if (sfFallbackJob?.isActive == true) return
         sfFallbackJob = coroutineScope.launch(Dispatchers.IO) {
-            if (!immediate) delay(2500L)
-            var prevFrames = -1L
-            var prevTimeNs = -1L
+            if (!immediate) delay(2000L)
             while (isActive) {
-                val callbackFresh = (SystemClock.uptimeMillis() - lastCallbackAtMs) < 2500L
-                if (!callbackFresh && RootShell.isRootAvailable) {
-                    val out = RootShell.exec("service call SurfaceFlinger 1013 2>/dev/null")
-                    val hexMatch = SF_PARCEL_HEX_RE.find(out.orEmpty())
-                    val frames = hexMatch?.groupValues?.get(1)?.toLongOrNull(16)
-                    val nowNs = SystemClock.elapsedRealtimeNanos()
-                    if (frames != null) {
-                        if (prevFrames >= 0L && prevTimeNs > 0L) {
-                            val df = frames - prevFrames
-                            val dtSec = (nowNs - prevTimeNs) / 1_000_000_000.0
-                            if (df >= 0L && dtSec > 0.1) {
-                                val fps = (df / dtSec).toFloat().coerceIn(0f, maxRefreshRate)
-                                fpsFlow.tryEmit(fps)
-                            }
+                val now = SystemClock.uptimeMillis()
+                val callbackFresh = (now - lastCallbackAtMs) < 2500L
+                val afmeFresh = (now - layerStatsAtMs) < 2500L && (layerStats?.third ?: 0) > 0
+                if (!callbackFresh && !afmeFresh) {
+                    val node = resolveDrmFpsNode()
+                    if (node != null) {
+                        val raw = com.ireddragonicy.gamespace.thermal.KernelNodeIO.read(node)
+                        val match = DRM_FPS_RE.find(raw.orEmpty())
+                        val fps = match?.groupValues?.get(1)?.toFloatOrNull()
+                        if (fps != null) {
+                            fpsFlow.tryEmit(fps.coerceIn(0f, maxRefreshRate))
                         }
-                        prevFrames = frames
-                        prevTimeNs = nowNs
                     }
                 }
                 delay(1000L)
@@ -238,7 +252,7 @@ class FpsInteractor @Inject constructor(private val context: Context) {
     companion object {
         private val AFME_STATS_RE =
             Regex("""AFME-STATS real=(\d+) gen=(\d+) total=(\d+)""")
-        private val SF_PARCEL_HEX_RE =
-            Regex("""Result:\s*Parcel\(\s*([0-9a-fA-F]+)""")
+        private val DRM_FPS_RE =
+            Regex("""fps:\s*([0-9]+(?:\.[0-9]+)?)""")
     }
 }

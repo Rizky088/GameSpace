@@ -467,6 +467,12 @@ class GameSidebar(
             }
         }
         
+        // Wire panel dismiss callback for MediaPlayerBar & sidebar Bubble launches
+        DisposableEffect(tileRepository) {
+            tileRepository.onRequestDismissPanel = { requestDismissPanel() }
+            onDispose { tileRepository.onRequestDismissPanel = null }
+        }
+
         // Reactive state for Bubble Mode toggle
         var isBubbleMode by remember { mutableStateOf(appSettings.launchAppInBubble) }
 
@@ -648,7 +654,8 @@ class GameSidebar(
                                 onToggleBubbleMode = { 
                                     isBubbleMode = it
                                     appSettings.launchAppInBubble = it 
-                                }
+                                },
+                                onAppLaunched = { requestDismissPanel() },
                             )
                         }
                         // PANEL UTAMA KANAN
@@ -690,7 +697,8 @@ class GameSidebar(
                                 onToggleBubbleMode = { 
                                     isBubbleMode = it
                                     appSettings.launchAppInBubble = it 
-                                }
+                                },
+                                onAppLaunched = { requestDismissPanel() },
                             )
                         }
                     }
@@ -874,16 +882,13 @@ class GameSidebar(
     private fun updateFpsTracking() {
         if (showFpsState.value) {
             val taskId = runCatching { taskManager?.focusedRootTaskInfo?.taskId }.getOrNull()
-            val registered = if (taskId != null) {
+            if (taskId != null) {
                 com.ireddragonicy.gamespace.root.FrameworkCompat
                     .registerTaskFpsCallback(wm, taskId, Runnable::run, taskFpsCallback)
-            } else {
-                false
             }
-            if (!registered) {
-                fpsInteractor.start()
-                handler.post(fpsFallbackPoller)
-            }
+            fpsInteractor.start()
+            handler.removeCallbacks(fpsFallbackPoller)
+            handler.post(fpsFallbackPoller)
         } else {
             stopFpsTracking()
         }
@@ -892,7 +897,8 @@ class GameSidebar(
     private val fpsFallbackPoller = object : Runnable {
         override fun run() {
             if (!showFpsState.value || shouldClose) return
-            val latest = fpsInteractor.realFpsHistory.value.lastOrNull()
+            val latest = fpsInteractor.totalFpsHistory.value.lastOrNull()
+                ?: fpsInteractor.realFpsHistory.value.lastOrNull()
             if (latest != null && latest > 0f) {
                 val formatted = DecimalFormat("#").apply {
                     roundingMode = RoundingMode.HALF_EVEN

@@ -77,6 +77,14 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
             }
         }
 
+        val maxHz = remember {
+            runCatching {
+                val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+                dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    ?.supportedModes?.maxOfOrNull { it.refreshRate }?.toInt()
+            }.getOrNull() ?: 144
+        }
+
         TunerSectionLabel(text = stringResource(R.string.tuner_frame_section_afme), accent = accent)
         TunerSegmented(
             label = stringResource(R.string.tuner_frame_afme_multiplier),
@@ -85,6 +93,7 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
             onSelect = {
                 multiplier = it
                 store.setAfmeMultiplier(pkg, it)
+                tileRepository.afmeState.value = it >= 2
             },
             accent = accent,
         )
@@ -118,7 +127,7 @@ fun FrameTab(tileRepository: TileRepository, accent: Color) {
         }
 
         androidx.compose.material3.Text(
-            text = "Per-game Zygisk layer · restart game after toggling. Avoid enabling on strict anti-cheat online games.",
+            text = "Auto-boosts display to ${maxHz} Hz during AFME sessions (restored on exit). Restart game after toggling. Avoid on strict anti-cheat games.",
             style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),

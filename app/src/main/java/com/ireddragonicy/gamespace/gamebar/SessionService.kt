@@ -91,6 +91,19 @@ class SessionService : Service() {
     private var dndEnabledByUs = false
     private var previousDndFilter = NotificationManager.INTERRUPTION_FILTER_ALL
 
+    private var afmeRefreshBoosted = false
+    private var savedPeakRefreshRate = 0f
+
+    private val afmePrefsListener: (String) -> Unit = { key ->
+        if (key == "gamespace_afme_multiplier") {
+            currentPackage?.let { pkg ->
+                com.ireddragonicy.gamespace.root.GameSpacePrefs.postMain {
+                    syncAfmeRefreshRateHeadroom(pkg)
+                }
+            }
+        }
+    }
+
     @SuppressLint("WrongConstant")
     override fun onCreate() {
         try {
@@ -130,6 +143,7 @@ class SessionService : Service() {
 
         tileRepository.init(platform)
         tileRepository.touchModeManager = touchModeManager
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.addListener(afmePrefsListener)
 
         val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val mainHandler = Handler(Looper.getMainLooper())
@@ -271,8 +285,12 @@ class SessionService : Service() {
         }
 
         sidebar.onGameStart(packageName)
+        fpsInteractor.start()
         telemetryBus.start()
         monitorOverlayManager.start()
+
+        // Ensure display has refresh-rate headroom (e.g. 90Hz -> 144Hz) when AFME is armed
+        syncAfmeRefreshRateHeadroom(packageName)
 
         // Unified display color mode — single owner
         displayColorManager.applyForGame(perAppStore.displayStyle(packageName))
@@ -294,6 +312,8 @@ class SessionService : Service() {
             }
         }
 
+        restoreAfmeRefreshRateHeadroom()
+        fpsInteractor.dispose()
         sidebar.onGameLeave()
         telemetryBus.stop()
         monitorOverlayManager.stop()
@@ -310,6 +330,55 @@ class SessionService : Service() {
 
         currentPackage = null
         tileRepository.currentGamePackage = null
+    }
+
+    private fun syncAfmeRefreshRateHeadroom(packageName: String) {
+        val mult = perAppStore.afmeMultiplier(packageName)
+        val afmeOn = mult >= 2
+        tileRepository.afmeState.value = afmeOn
+        if (!afmeOn) {
+            restoreAfmeRefreshRateHeadroom()
+            return
+        }
+        val maxHz = runCatching {
+            val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
+            dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?.supportedModes?.maxOfOrNull { it.refreshRate }
+        }.getOrNull() ?: 144f
+
+        val currentPeak = com.ireddragonicy.gamespace.root.GameSpacePrefs.getSystemFloat(
+            this, "peak_refresh_rate", maxHz
+        )
+        if (currentPeak > 0f && currentPeak < maxHz - 1f) {
+            if (!afmeRefreshBoosted) {
+                savedPeakRefreshRate = currentPeak
+                afmeRefreshBoosted = true
+            }
+            com.ireddragonicy.gamespace.root.GameSpacePrefs.putSystemFloat(
+                this, "peak_refresh_rate", maxHz
+            )
+            com.ireddragonicy.gamespace.root.RootShell.setPropAsync(
+                "persist.sys.afme.display_hz", maxHz.toInt().toString()
+            )
+            Log.i(TAG, "AFME ${mult}x active for $packageName: boosted peak_refresh_rate ${currentPeak}Hz -> ${maxHz}Hz")
+        } else {
+            com.ireddragonicy.gamespace.root.RootShell.setPropAsync(
+                "persist.sys.afme.display_hz", maxHz.toInt().toString()
+            )
+        }
+    }
+
+    private fun restoreAfmeRefreshRateHeadroom() {
+        if (!afmeRefreshBoosted) return
+        val restoreHz = savedPeakRefreshRate
+        afmeRefreshBoosted = false
+        savedPeakRefreshRate = 0f
+        if (restoreHz >= 60f) {
+            com.ireddragonicy.gamespace.root.GameSpacePrefs.putSystemFloat(
+                this, "peak_refresh_rate", restoreHz
+            )
+            Log.i(TAG, "Restored peak_refresh_rate -> ${restoreHz}Hz after AFME session")
+        }
     }
 
     private fun applyAutoDnd() {
@@ -359,6 +428,7 @@ class SessionService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "SessionService destroyed")
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.removeListener(afmePrefsListener)
         stopGameSession()
         tileRepository.dispose()
         fpsStatsScope.cancel()
