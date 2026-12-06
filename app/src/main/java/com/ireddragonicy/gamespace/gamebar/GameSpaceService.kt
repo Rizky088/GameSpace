@@ -324,9 +324,17 @@ class GameSpaceService : Service() {
 
         val displayHz = runCatching {
             val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
-            (dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.toInt() ?: 144)
-                .coerceIn(60, 240)
-        }.getOrDefault(144)
+            val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            val currentHz = display?.mode?.refreshRate?.toInt() ?: 120
+            val hz = if (mult >= 2 && currentHz < 120) {
+                val modes = display?.supportedModes
+                if (modes?.any { it.refreshRate in 118f..122f } == true) 120
+                else (modes?.maxOfOrNull { it.refreshRate }?.toInt() ?: 120)
+            } else {
+                currentHz
+            }
+            hz.coerceIn(60, 240)
+        }.getOrDefault(120)
 
         RootShell.setPropAsync("persist.sys.afme.enable", if (armed) "1" else "0")
         RootShell.setPropAsync("persist.sys.afme.fg", if (mult > 0) "1" else "0")

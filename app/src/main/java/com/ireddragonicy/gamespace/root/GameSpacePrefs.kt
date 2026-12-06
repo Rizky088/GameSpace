@@ -167,15 +167,16 @@ object GameSpacePrefs {
                 val displayHz = runCatching {
                     val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
                     val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                    val hz = if (hasAnyAfme) {
-                        display?.supportedModes?.maxOfOrNull { it.refreshRate }?.toInt()
-                            ?: display?.mode?.refreshRate?.toInt()
-                            ?: 144
+                    val curHz = display?.mode?.refreshRate?.toInt() ?: 120
+                    val hz = if (hasAnyAfme && curHz < 120) {
+                        val modes = display?.supportedModes
+                        if (modes?.any { it.refreshRate in 118f..122f } == true) 120
+                        else (modes?.maxOfOrNull { it.refreshRate }?.toInt() ?: 120)
                     } else {
-                        display?.mode?.refreshRate?.toInt() ?: 144
+                        curHz
                     }
                     hz.coerceIn(60, 240)
-                }.getOrDefault(144)
+                }.getOrDefault(120)
                 root.put("display_hz", displayHz)
                 if (RootShell.isRootAvailable) {
                     RootShell.exec(

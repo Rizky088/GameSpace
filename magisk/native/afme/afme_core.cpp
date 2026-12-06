@@ -179,8 +179,14 @@ Pacer::Tier Pacer::selectTier(int mult, int hz) const {
     // — the user loses half their real frame rate and all of the input
     // responsiveness that goes with it, in exchange for synthetic frames. Never
     // trade real frames for generated ones.
+    // Only allow passthrough (n = 0) when the game is ALREADY filling the panel.
+    // A 60fps-capped game on 120/144Hz often finishes GPU work quickly (high capFps)
+    // while still presenting at 60fps — it must not be mistaken for a native 120/144fps game.
+    const float realFps = (emaFrameMs_ > 0.1f) ? 1000.0f / emaFrameMs_ : 0.0f;
+    const int minN = (realFps > 1.0f && realFps < (float)hz * 0.85f) ? 1 : 0;
+
     int chosen = -1;
-    for (int n = 0; n <= mult - 1; n++) {
+    for (int n = minN; n <= mult - 1; n++) {
         const float base = (float)hz / (float)(n + 1);
         if (capFps >= base * 1.02f) { chosen = n; break; }
     }
@@ -188,17 +194,11 @@ Pacer::Tier Pacer::selectTier(int mult, int hz) const {
     if (chosen < 0) {
         // No tier is fully sustainable, but a FRAME-RATE-CAPPED game still
         // belongs on the panel grid — the limiter locks it to the tier's base
-        // and total presents == panel Hz. Snap to the first tier within a 15%
-        // pull-out margin: a 60fps cap on 120Hz picks n=1 (60+60), not n=3
-        // (which would force it down to 30).
-        //
-        // The previous best-effort fallback mapped a capability flickering by
-        // +/-1fps around a tier boundary onto DIFFERENT gen counts every few
-        // frames; measured on a steady 30fps game the total oscillated
-        // 120<->60<->85, so generation "worked" but was invisible.
-        for (int n = 0; n <= mult - 1; n++) {
+        // and total presents == panel Hz. Snap to the first tier within a 20%
+        // pull-out margin (lets 60fps fit both 120Hz and 144Hz 2x tiers).
+        for (int n = minN; n <= mult - 1; n++) {
             const float base = (float)hz / (float)(n + 1);
-            if (capFps >= base * 0.85f) { chosen = n; break; }
+            if (capFps >= base * 0.80f) { chosen = n; break; }
         }
     }
 

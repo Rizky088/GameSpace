@@ -340,30 +340,32 @@ class SessionService : Service() {
             restoreAfmeRefreshRateHeadroom()
             return
         }
-        val maxHz = runCatching {
+        val targetHz = runCatching {
             val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
-            dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                ?.supportedModes?.maxOfOrNull { it.refreshRate }
-        }.getOrNull() ?: 144f
+            val modes = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.supportedModes
+            val has120 = modes?.any { it.refreshRate in 118f..122f } == true
+            if (has120) 120f else (modes?.maxOfOrNull { it.refreshRate } ?: 120f)
+        }.getOrDefault(120f)
 
         val currentPeak = com.ireddragonicy.gamespace.root.GameSpacePrefs.getSystemFloat(
-            this, "peak_refresh_rate", maxHz
+            this, "peak_refresh_rate", targetHz
         )
-        if (currentPeak > 0f && currentPeak < maxHz - 1f) {
+        if (currentPeak > 0f && currentPeak < targetHz - 1f) {
             if (!afmeRefreshBoosted) {
                 savedPeakRefreshRate = currentPeak
                 afmeRefreshBoosted = true
             }
             com.ireddragonicy.gamespace.root.GameSpacePrefs.putSystemFloat(
-                this, "peak_refresh_rate", maxHz
+                this, "peak_refresh_rate", targetHz
             )
             com.ireddragonicy.gamespace.root.RootShell.setPropAsync(
-                "persist.sys.afme.display_hz", maxHz.toInt().toString()
+                "persist.sys.afme.display_hz", targetHz.toInt().toString()
             )
-            Log.i(TAG, "AFME ${mult}x active for $packageName: boosted peak_refresh_rate ${currentPeak}Hz -> ${maxHz}Hz")
+            Log.i(TAG, "AFME ${mult}x active for $packageName: boosted peak_refresh_rate ${currentPeak}Hz -> ${targetHz}Hz")
         } else {
+            val effectiveHz = if (currentPeak >= targetHz - 1f) currentPeak.toInt() else targetHz.toInt()
             com.ireddragonicy.gamespace.root.RootShell.setPropAsync(
-                "persist.sys.afme.display_hz", maxHz.toInt().toString()
+                "persist.sys.afme.display_hz", effectiveHz.toString()
             )
         }
     }

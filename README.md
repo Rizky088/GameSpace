@@ -2,7 +2,7 @@
 
 Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/IRedDragonICY/GameSpace) (originally forked from [chaldeaprjkt's GameSpace](https://github.com/chaldeaprjkt/packages_apps_GameSpace) with AxionOS / crDroid enhancements), adapted to run standalone via **Magisk** on **Xiaomi Pad 6S Pro (`sheng`, SM8550 / Adreno 740)** running **AOSPA (Android 14–17 / SDK 34–37)** and compatible custom ROMs.
 
-## Highlights (v2.0.2 — Phase 1 + Phase 2)
+## Highlights (v2.0.3 — Phase 1 + Phase 2)
 
 - **No ROM Rebuild Required:** Ships as a flashable KernelSU Next (OverlayFS & NoMount) / Magisk module (`/system/priv-app/GameSpace` + priv-app permissions whitelist + `/system_ext/lib64/afme` + `zygisk/arm64-v8a.so`) without `android:sharedUserId="android.uid.system"`.
 - **Authentic PixelOS / Android 16–17 Material 3 Expressive UI:**
@@ -12,7 +12,7 @@ Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/I
 - **Android 17 Native Bubble Bar App Launcher:** Sidebar quick-launch apps open directly inside Android 17's native Bubble Bar via `LauncherBubbleBridge` (`SystemUiProxy.showAppBubble`, authenticated via AMS-verified `PendingIntent` token) and auto-dismiss the overlay, with centered Freeform fallback.
 - **Phase 2 Per-Game Opt-In AFME Frame Generation & SGSR (Zygisk):**
   - Bundles NDK-compiled `libAFME_layer.so` (GLES/EGL) and `libVkLayer_AFME.so` (Vulkan) from [`IRedDragonICY/afme`](https://github.com/IRedDragonICY/afme) in Android's linker-permitted `/system_ext/lib64/afme/` directory, utilizing Snapdragon 8 Gen 2 / Adreno 740 hardware extensions (`glExtrapolateTex2DQCOM`, `glTexEstimateMotionQCOM`, `glShadingRateQCOM`, MobFGSR motion warp, SGSR1 sharpening, Anisotropic Filtering override, and HUD/moving anti-ghost).
-  - **Automatic Refresh-Rate Headroom Boost:** Automatically raises `peak_refresh_rate` to the panel's maximum (144 Hz on Pad 6S Pro) while an AFME-armed game is active (so 60 FPS games have headroom for 2× 120 FPS) and restores your preferred refresh rate (e.g. 90 Hz) on exit.
+  - **Automatic 120 Hz Integer-Pacing Boost & Fixed Pacer:** Automatically raises `peak_refresh_rate` to **120 Hz** (exact integer multiple for 60→120, 40→120, 30→120) while an AFME-armed game is active (restoring your preferred refresh rate on exit), and fixes `afme::Pacer::selectTier` so 60 FPS-capped games never falsely enter `n=0` passthrough.
   - Strictly **per-game opt-in** via a Zygisk API v4 loader + root companion reading `/data/adb/gamespace/config.json`: includes a pre-flight mount-namespace check and unloads immediately via `DLCLOSE_MODULE_LIBRARY` on all non-opted-in apps.
 - **Ultra-Low Background Overhead:** ~33 MB idle PSS (`<0.3%` RAM), ~0.04% idle screen-on CPU, and `0.00%` screen-off CPU via `ACTION_SCREEN_OFF` polling sleep.
 - **Bypass Charging (`qcom-battery`):** True hardware bypass charging via `/sys/class/qcom-battery/charging_suspend_battery` (with fallback to `input_suspend` / `xm_power`) plus configurable charge wattage / current caps.
@@ -24,9 +24,9 @@ Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/I
 Push to `main` (or `sheng-magisk-port`) or run **Actions → Build GameSpace (sheng Magisk Module + APK) → Run workflow**:
 
 - Runs `:app:testDebugUnitTest`
-- Builds `:app:assembleRelease` (`GameSpace-v2.0.2.apk`)
+- Builds `:app:assembleRelease` (`GameSpace-v2.0.3.apk`)
 - Compiles `gamespace_touch`, `libAFME_layer.so`, `libVkLayer_AFME.so`, and `zygisk/arm64-v8a.so` with Android NDK r27c (`aarch64-linux-android34-clang/++`)
-- Packages the flashable module ZIP: **`GameSpace-Sheng-Magisk-v2.0.2.zip`**
+- Packages the flashable module ZIP: **`GameSpace-Sheng-Magisk-v2.0.3.zip`**
 
 Both the flashable module ZIP and standalone APK are attached as workflow artifacts.
 
