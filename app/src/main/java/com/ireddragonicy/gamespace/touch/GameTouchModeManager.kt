@@ -56,11 +56,13 @@ class GameTouchModeManager(private val context: Context) {
         const val KEY_FIRST_FRAME_BOOST = "gamespace_touch_first_frame_boost"
         const val KEY_GAME_VIBRATION = "gamespace_touch_vibration"
         const val KEY_HOT_AREA_ENABLED = "gamespace_touch_hot_area"
+        private const val SYSTEM_KEY_TOUCH_POLLING_RATE = "touch_polling_rate"
     }
 
     private val client = XiaomiTouchFeatureClient
     private var currentPackage: String? = null
     private var isSessionActive = false
+    private var savedSystemTouchPollingRate: Int? = null
 
     /** Whether the Xiaomi touch feature HAL is available */
     val isHalAvailable: Boolean
@@ -90,21 +92,40 @@ class GameTouchModeManager(private val context: Context) {
         return try { org.json.JSONObject(json).optInt(packageName, default) } catch (e: Exception) { default }
     }
 
+    private fun setSystemTouchPollingRate(enabled: Boolean) {
+        if (savedSystemTouchPollingRate == null) {
+            savedSystemTouchPollingRate = com.ireddragonicy.gamespace.root.GameSpacePrefs.getSystemInt(
+                context, SYSTEM_KEY_TOUCH_POLLING_RATE, 0
+            )
+        }
+        val target = if (enabled) 1 else 0
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putSystemInt(
+            context, SYSTEM_KEY_TOUCH_POLLING_RATE, target
+        )
+    }
+
+    private fun restoreSystemTouchPollingRate() {
+        val saved = savedSystemTouchPollingRate ?: return
+        savedSystemTouchPollingRate = null
+        com.ireddragonicy.gamespace.root.GameSpacePrefs.putSystemInt(
+            context, SYSTEM_KEY_TOUCH_POLLING_RATE, saved
+        )
+    }
+
     // ──────────────────────────────────────────────────────────────────
     // Session lifecycle
     // ──────────────────────────────────────────────────────────────────
 
     fun onGameStart(packageName: String) {
-        if (!client.isAvailable) {
-            Log.w(TAG, "Touch feature HAL not available, skipping touch optimizations")
-            return
-        }
-
         currentPackage = packageName
         isSessionActive = true
 
-        client.setModePackageName(XiaomiTouchFeatureClient.MODE_GAME_PACKAGE_NAME, packageName)
-        client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_START, 1)
+        if (client.isAvailable) {
+            client.setModePackageName(XiaomiTouchFeatureClient.MODE_GAME_PACKAGE_NAME, packageName)
+            client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_START, 1)
+        } else {
+            Log.w(TAG, "Touch feature HAL not available, using AOSPA touch_polling_rate only")
+        }
         applyUserSettings()
 
         Log.i(TAG, "Game touch session started: $packageName")
@@ -112,6 +133,8 @@ class GameTouchModeManager(private val context: Context) {
 
     fun onGameStop() {
         if (!isSessionActive) return
+
+        restoreSystemTouchPollingRate()
 
         if (client.isAvailable) {
             client.setTouchMode(XiaomiTouchFeatureClient.MODE_GAME_START, 0)
@@ -131,13 +154,14 @@ class GameTouchModeManager(private val context: Context) {
     }
 
     fun applyUserSettings() {
-        if (!isSessionActive || !client.isAvailable) return
+        if (!isSessionActive) return
 
-        if (getBoolSetting(KEY_HTSR_ENABLED, true)) {
-            client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, 1)
-        } else {
-            client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, 0)
-        }
+        val htsrEnabled = getBoolSetting(KEY_HTSR_ENABLED, true)
+        setSystemTouchPollingRate(htsrEnabled)
+
+        if (!client.isAvailable) return
+
+        client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, if (htsrEnabled) 1 else 0)
 
         val superTouchEnabled = getBoolSetting(KEY_SUPER_TOUCH_ENABLED, true)
         val superTouchLevel = getIntSetting(KEY_SUPER_TOUCH_LEVEL, 100)
@@ -178,7 +202,7 @@ class GameTouchModeManager(private val context: Context) {
         }
 
         Log.d(TAG, "Applied touch settings: " +
-            "htsr=${getBoolSetting(KEY_HTSR_ENABLED)}, " +
+            "htsr=$htsrEnabled, " +
             "superTouch=$superTouchEnabled(lv=$superTouchLevel), " +
             "firstFrame=${getBoolSetting(KEY_FIRST_FRAME_BOOST)}, " +
             "vibration=${getBoolSetting(KEY_GAME_VIBRATION, false)}, " +
@@ -193,7 +217,10 @@ class GameTouchModeManager(private val context: Context) {
     fun toggleHTSR(enabled: Boolean) {
         com.ireddragonicy.gamespace.root.GameSpacePrefs.putInt(context, KEY_HTSR_ENABLED, if (enabled) 1 else 0)
         if (isSessionActive) {
-            client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, if (enabled) 1 else 0)
+            setSystemTouchPollingRate(enabled)
+            if (client.isAvailable) {
+                client.setTouchMode(XiaomiTouchFeatureClient.MODE_DYNAMIC_RATE_APPS, if (enabled) 1 else 0)
+            }
         }
     }
 

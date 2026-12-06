@@ -2,7 +2,7 @@
 
 Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/IRedDragonICY/GameSpace) (originally forked from [chaldeaprjkt's GameSpace](https://github.com/chaldeaprjkt/packages_apps_GameSpace) with AxionOS / crDroid enhancements), adapted to run standalone via **Magisk** on **Xiaomi Pad 6S Pro (`sheng`, SM8550 / Adreno 740)** running **AOSPA (Android 14–17 / SDK 34–37)** and compatible custom ROMs.
 
-## Highlights (v2.0.3 — Phase 1 + Phase 2)
+## Highlights (v2.0.4 — Phase 1 + Phase 2)
 
 - **No ROM Rebuild Required:** Ships as a flashable KernelSU Next (OverlayFS & NoMount) / Magisk module (`/system/priv-app/GameSpace` + priv-app permissions whitelist + `/system_ext/lib64/afme` + `zygisk/arm64-v8a.so`) without `android:sharedUserId="android.uid.system"`.
 - **Authentic PixelOS / Android 16–17 Material 3 Expressive UI:**
@@ -17,16 +17,16 @@ Magisk / privileged-app port of [IRedDragonICY's GameSpace](https://github.com/I
 - **Ultra-Low Background Overhead:** ~33 MB idle PSS (`<0.3%` RAM), ~0.04% idle screen-on CPU, and `0.00%` screen-off CPU via `ACTION_SCREEN_OFF` polling sleep.
 - **Bypass Charging (`qcom-battery`):** True hardware bypass charging via `/sys/class/qcom-battery/charging_suspend_battery` (with fallback to `input_suspend` / `xm_power`) plus configurable charge wattage / current caps.
 - **Thermal & Performance Control Plane:** Drives stock Xiaomi `mi_thermald`, WALT `sched_boost`, 3-cluster SM8550 CPU + Adreno 740 DVFS (`PerfTuner`), and a 1 Hz custom thermal curve engine.
-- **Native `/dev/xiaomi-touch` IOCTL Bridge (`gamespace_touch`):** Compiled ARM64 helper communicating directly with Xiaomi's SM8550 kernel touch driver (`0x40005403` / `0xC2085400`).
+- **Native Touch Polling Rate & `/dev/xiaomi-touch` IOCTL Bridge:** Drives AOSPA's native `Settings.System.touch_polling_rate` (`ShengTouchControl` Novatek `nt36532` THP high-rate game profile) for real HTSR during games (restoring your Display setting on exit), alongside the compiled `gamespace_touch` ARM64 ioctl bridge (`0x40005403` / `0xC2085400`).
 
 ## Build via GitHub Actions
 
 Push to `main` (or `sheng-magisk-port`) or run **Actions → Build GameSpace (sheng Magisk Module + APK) → Run workflow**:
 
 - Runs `:app:testDebugUnitTest`
-- Builds `:app:assembleRelease` (`GameSpace-v2.0.3.apk`)
+- Builds `:app:assembleRelease` (`GameSpace-v2.0.4.apk`)
 - Compiles `gamespace_touch`, `libAFME_layer.so`, `libVkLayer_AFME.so`, and `zygisk/arm64-v8a.so` with Android NDK r27c (`aarch64-linux-android34-clang/++`)
-- Packages the flashable module ZIP: **`GameSpace-Sheng-Magisk-v2.0.3.zip`**
+- Packages the flashable module ZIP: **`GameSpace-Sheng-Magisk-v2.0.4.zip`**
 
 Both the flashable module ZIP and standalone APK are attached as workflow artifacts.
 
